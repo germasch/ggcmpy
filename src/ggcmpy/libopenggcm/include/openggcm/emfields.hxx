@@ -229,7 +229,7 @@ public:
             interpolate(r, this->b1z_, this->x_, this->y_, this->z_nc_)};
   }
 
-  std::string repr() const override { return "emfields_yee_cic()"; }
+  std::string repr() const override { return "emfields_yee_tsc()"; }
 
 private:
   static double interpolate(const double3 &r, const array3d &f,

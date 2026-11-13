@@ -144,3 +144,8 @@ def test_yee_tsc_python_continuous_across_nodes(uniform):
         dr = np.array([eps, 0.0, 0.0])
         jump = ip.B(point + dr) - ip.B(point - dr)
         assert np.abs(jump).max() < 1e-6
+
+
+def test_yee_tsc_cxx_repr():
+    ds = ggcmpy.tracing.discretize_emfields_yee(make_coords(), emfields_linear())
+    assert repr(ggcmpy.tracing.emfields.yee_tsc_cxx(ds)) == "emfields_yee_tsc()"
