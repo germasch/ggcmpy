@@ -214,6 +214,151 @@ class yee_tsc_cxx(_openggcm.emfields_yee_tsc):  # type: ignore[misc]
         )
 
 
+class yee_tsc_python:
+    """
+    A class representing a Yee grid interpolator assuming TSC (Triangular Shaped Cloud) in Python.
+
+    Uses 3-point non-uniform quadratic B-spline weights in each direction, and
+    analytic gradients, so that ``JB`` (with ``JB[i, j] = dB_i / dx_j``) is
+    available alongside ``B`` and ``E``. Positions are in the units of the grid
+    coordinates; scaling is left to the caller.
+    """
+
+    def __init__(self, ds: xr.Dataset) -> None:
+        self.bx1 = ds["bx1"].to_numpy()
+        self.by1 = ds["by1"].to_numpy()
+        self.bz1 = ds["bz1"].to_numpy()
+        self.eflx = ds["eflx"].to_numpy()
+        self.efly = ds["efly"].to_numpy()
+        self.eflz = ds["eflz"].to_numpy()
+        self.x = ds["x"].to_numpy()
+        self.y = ds["y"].to_numpy()
+        self.z = ds["z"].to_numpy()
+        self.x_nc = ds["x_nc"].to_numpy()
+        self.y_nc = ds["y_nc"].to_numpy()
+        self.z_nc = ds["z_nc"].to_numpy()
+
+    @staticmethod
+    def _tsc_weights(
+        x: float, g: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+        """
+        TSC weights ``w`` and their derivatives ``dw`` with respect to ``x``, on the
+        3-point stencil of indices ``indices`` centered on the nearest grid node.
+
+        Mirrors ``interpolate::tsc_weights`` in ``emfields.hxx``. Returns None if
+        the stencil would leave the grid.
+        """
+        n = len(g)
+        i = int(np.searchsorted(g, x, side="left")) - 1  # g[i] < x <= g[i+1]
+        if i < 0 or i >= n - 1:
+            return None
+        dx_cell = g[i + 1] - g[i]
+        h = (x - g[i]) / dx_cell  # fractional position within the cell, [0, 1]
+        if h >= 0.5:
+            i += 1
+            h -= 1.0  # now relative to node i, in [-0.5, 0.5)
+        if i < 1 or i >= n - 1:
+            return None
+
+        wm = 0.5 * (0.5 - h) ** 2
+        wp = 0.5 * (0.5 + h) ** 2
+        w0 = 1.0 - wm - wp
+        # dh/dx = 1 / dx_cell, and d(w)/dh = (-(0.5 - h), -2h, 0.5 + h)
+        dw = np.array([-(0.5 - h), -2.0 * h, 0.5 + h]) / dx_cell
+
+        indices = np.array([i - 1, i, i + 1])
+        return indices, np.array([wm, w0, wp]), dw
+
+    @staticmethod
+    def _interpolate_field_and_grad(
+        field: np.ndarray,
+        ip: tuple[tuple[np.ndarray, np.ndarray, np.ndarray] | None, ...],
+    ) -> tuple[float, np.ndarray]:
+        """
+        Interpolate ``field`` and its gradient, given per-direction stencil weights.
+
+        Returns NaN if any direction's stencil is outside the grid.
+        """
+        if any(p is None for p in ip):
+            return np.nan, np.full(3, np.nan)
+        (idx, wx, dwx), (idy, wy, dwy), (idz, wz, dwz) = ip  # type: ignore[misc]
+
+        xi = idx[:, None, None]
+        yi = idy[None, :, None]
+        zi = idz[None, None, :]
+        f_stencil = field[xi, yi, zi]
+
+        W_val = wx[:, None, None] * wy[None, :, None] * wz[None, None, :]
+        W_dx = dwx[:, None, None] * wy[None, :, None] * wz[None, None, :]
+        W_dy = wx[:, None, None] * dwy[None, :, None] * wz[None, None, :]
+        W_dz = wx[:, None, None] * wy[None, :, None] * dwz[None, None, :]
+
+        val = float(np.sum(f_stencil * W_val))
+        grad = np.array(
+            [
+                np.sum(f_stencil * W_dx),
+                np.sum(f_stencil * W_dy),
+                np.sum(f_stencil * W_dz),
+            ]
+        )
+        return val, grad
+
+    def _get_ip(
+        self, R: np.ndarray
+    ) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray] | None]:
+        x, y, z = R
+        return {
+            "x": self._tsc_weights(x, self.x),
+            "y": self._tsc_weights(y, self.y),
+            "z": self._tsc_weights(z, self.z),
+            "x_nc": self._tsc_weights(x, self.x_nc),
+            "y_nc": self._tsc_weights(y, self.y_nc),
+            "z_nc": self._tsc_weights(z, self.z_nc),
+        }
+
+    def B(self, R: ArrayLike) -> np.ndarray:
+        ip = self._get_ip(np.asarray(R, dtype=float))
+        Bx, _ = self._interpolate_field_and_grad(
+            self.bx1, (ip["x_nc"], ip["y"], ip["z"])
+        )
+        By, _ = self._interpolate_field_and_grad(
+            self.by1, (ip["x"], ip["y_nc"], ip["z"])
+        )
+        Bz, _ = self._interpolate_field_and_grad(
+            self.bz1, (ip["x"], ip["y"], ip["z_nc"])
+        )
+        return np.array([Bx, By, Bz])
+
+    def E(self, R: ArrayLike) -> np.ndarray:
+        # E is staggered differently from B, see prepare_yee_dataset
+        ip = self._get_ip(np.asarray(R, dtype=float))
+        Ex, _ = self._interpolate_field_and_grad(
+            self.eflx, (ip["x"], ip["y_nc"], ip["z_nc"])
+        )
+        Ey, _ = self._interpolate_field_and_grad(
+            self.efly, (ip["x_nc"], ip["y"], ip["z_nc"])
+        )
+        Ez, _ = self._interpolate_field_and_grad(
+            self.eflz, (ip["x_nc"], ip["y_nc"], ip["z"])
+        )
+        return np.array([Ex, Ey, Ez])
+
+    def JB(self, R: ArrayLike) -> np.ndarray:
+        """Jacobian of B, with ``JB[i, j] = dB_i / dx_j``."""
+        ip = self._get_ip(np.asarray(R, dtype=float))
+        _, dBx = self._interpolate_field_and_grad(
+            self.bx1, (ip["x_nc"], ip["y"], ip["z"])
+        )
+        _, dBy = self._interpolate_field_and_grad(
+            self.by1, (ip["x"], ip["y_nc"], ip["z"])
+        )
+        _, dBz = self._interpolate_field_and_grad(
+            self.bz1, (ip["x"], ip["y"], ip["z_nc"])
+        )
+        return np.array([dBx, dBy, dBz])
+
+
 def prepare_yee_dataset(ds: xr.Dataset) -> xr.Dataset:
     """
     Prepare a Dataset of openggcm fields for the Yee grid interpolators.
