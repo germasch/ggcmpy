@@ -103,6 +103,7 @@ def test_emfields_interpolator(interpolator):
     [
         ggcmpy.tracing.emfields.yee_cic_python,
         ggcmpy.tracing.emfields.yee_cic_cxx,
+        ggcmpy.tracing.emfields.yee_tsc_python,  # since the original field is linear, TSC interpolation should still be exact
         ggcmpy.tracing.emfields.yee_tsc_cxx,  # since the original field is linear, TSC interpolation should still be exact
         ggcmpy.tracing.legacy.FieldInterpolatorYee_f2py,
     ],
