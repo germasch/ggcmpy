@@ -177,10 +177,10 @@ def test_gc_integrator_converged_in_tolerance():
 
 
 @pytest.mark.parametrize("n_gyro", [5, 20])
-def test_gc_relativistic_matches_boris_guiding_center(n_gyro):
+def test_gc_integrator_matches_boris_at_high_energy(n_gyro):
     """
-    At gamma ~ 20 (10 MeV electrons), the relativistic integrator agrees with the
-    relativistic guiding centers derived from a Boris trajectory. eps = rho / L ~ 1e-3.
+    At gamma ~ 20 (10 MeV electrons), gc_integrator agrees with the relativistic
+    guiding centers derived from a Boris trajectory. eps = rho / L ~ 1e-3.
     """
     q = -constants.e
     m = constants.m_e
@@ -207,7 +207,7 @@ def test_gc_relativistic_matches_boris_guiding_center(n_gyro):
     )
     df_boris_gc = guiding_center.to_guiding_center(df, q, m, fields)
 
-    gc = integrator.gc_relativistic_integrator(fields, q, m)
+    gc = integrator.gc_integrator(fields, q, m)
     df_gc = gc(gc.initial_state(x0, v0), df.time.to_numpy())
 
     pos_err = np.abs(
@@ -224,56 +224,7 @@ def test_gc_relativistic_matches_boris_guiding_center(n_gyro):
     assert np.isclose(df_gc.mu.iloc[0], df_boris_gc.mu.mean(), rtol=1e-5, atol=0.0)
 
 
-def test_gc_relativistic_reduces_to_nonrelativistic():
-    """for gamma -> 1 the relativistic integrator agrees with the nonrelativistic one"""
-    q = -constants.e
-    m = constants.m_e
-    B_0 = 1e-8
-    fields = emfields_gradient(B_0, B_0 / 1e5, 1e-4)
-    x0 = np.zeros(3)
-    v0 = np.array([0.0, 1e6, 3e5])
-    rho = m * np.linalg.norm(v0[:2]) / (abs(q) * B_0)
-    omega = abs(q) * B_0 / m
-    t = np.linspace(0.0, 5 * 2 * np.pi / omega, 200)
-
-    nr = integrator.gc_integrator(fields, q, m)
-    rl = integrator.gc_relativistic_integrator(fields, q, m)
-    df_nr = nr(nr.initial_state(x0, v0), t)
-    df_rl = rl(rl.initial_state(x0, v0), t)
-
-    err = np.abs(
-        df_rl[["x_gc", "y_gc", "z_gc"]].to_numpy()
-        - df_nr[["x_gc", "y_gc", "z_gc"]].to_numpy()
-    )
-    assert err.max() < 1e-4 * rho
-
-
-@pytest.mark.parametrize(
-    ("q", "m"),
-    [(-constants.e, constants.m_e), (constants.e, constants.m_p)],
-    ids=["electron", "proton"],
-)
-def test_gc_relativistic_exb_drift(q, m):
-    """the E x B drift is E_0 / B_0 along x, as in the nonrelativistic case"""
-    B_0 = 1e-8
-    E_0 = 1e-4
-    fields = emfields_gradient(B_0, 0.0, E_0)
-    gc = integrator.gc_relativistic_integrator(fields, q, m)
-
-    x0 = np.zeros(3)
-    v0 = np.array([0.0, 1e5, 2e5])
-    omega = abs(q) * B_0 / m
-    t = np.linspace(0.0, 3 * 2 * np.pi / omega, 200)
-
-    df = gc(gc.initial_state(x0, v0), t)
-
-    drift = E_0 / B_0
-    slope_x = np.polyfit(df.time, df.x_gc, 1)[0]
-    assert np.isclose(slope_x, drift, rtol=1e-6, atol=0.0)
-    assert np.allclose(df.y_gc, df.y_gc.iloc[0], rtol=0.0, atol=1e-6 * drift * t[-1])
-
-
-def test_gc_relativistic_rejects_e_above_b():
+def test_gc_integrator_rejects_e_above_b():
     """the initial state is refused if E_perp >= c B"""
 
     class emfields_strong_E(emfields_gradient):
@@ -281,6 +232,6 @@ def test_gc_relativistic_rejects_e_above_b():
             return np.array([0.0, 2 * constants.c * self.B_0, 0.0])
 
     fields = emfields_strong_E(1e-8, 0.0, 0.0)
-    gc = integrator.gc_relativistic_integrator(fields, -constants.e, constants.m_e)
+    gc = integrator.gc_integrator(fields, -constants.e, constants.m_e)
     with pytest.raises(ValueError, match="guiding-center approximation fails"):
         gc.initial_state(np.zeros(3), np.array([0.0, 1e6, 0.0]))
