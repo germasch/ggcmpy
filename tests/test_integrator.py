@@ -260,3 +260,33 @@ def test_boris_integrator_multiple(integrator):
     fig.tight_layout()
 
     return fig
+
+
+@pytest.mark.parametrize(
+    ("boris_cls", "fields_cls"),
+    [
+        (integrator.boris_python, emfields.uniform_python),
+        (integrator.boris_cxx, emfields.uniform_cxx),
+    ],
+)
+def test_boris_snapshot_on_equator_crossing(boris_cls, fields_cls):
+    """snapshots at z = 0 for a particle gyrating in the y-z plane, in a uniform B along x"""
+    q = constants.e
+    m = constants.m_e
+    B_0 = 1e-8
+    fields = fields_cls(E_0=[0.0, 0.0, 0.0], B_0=[B_0, 0.0, 0.0])
+    prts_df = to_prts_df([make_particle(5, [0.0, 0.0, 1.0], [0.0, 1e6, 3e5])])
+
+    om_ce = gyro_frequency(B_0, q, m, prts_df.loc[0, ["ux", "uy", "uz"]].to_numpy())
+    _, snapshots = boris_cls(fields, q, m).integrate(
+        prts_df,
+        t_final=3 * 2 * np.pi / om_ce,
+        dt_max_gyro=1.0 / 50.0,
+        snapshot_on_equator_crossing=True,
+    )
+
+    # three gyroperiods: one crossing of z = 0 per half-gyration
+    assert len(snapshots) == 6
+    assert np.allclose(snapshots.z, 0.0, atol=1e-10)
+    assert np.all(snapshots.id == 5)
+    assert np.all(np.diff(snapshots.time) > 0)

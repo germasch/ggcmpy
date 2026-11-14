@@ -44,6 +44,7 @@ class boris_push_python:
         dt_max: float | None = None,
         dt_max_gyro: float = 0.1,
         snapshot_interval_steps: int | None = None,
+        snapshot_on_equator_crossing: bool = False,
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """
         Pushes the particles in `prts_df` from their current state.
@@ -54,6 +55,9 @@ class boris_push_python:
             max_steps (int | None): Maximum number of steps to take.
             dt_max (float | None): Maximum time step for the integration.
             dt_max_gyro (float): Maximum time step as fraction of the gyroperiod.
+            snapshot_interval_steps (int | None): Interval between snapshots.
+            snapshot_on_equator_crossing (bool): Also snapshot where z crosses zero,
+                by linear interpolation within the step, as boris_cxx does.
         """
 
         qprime = 0.5 * self._q / self._m
@@ -77,6 +81,9 @@ class boris_push_python:
                     and step % snapshot_interval_steps == 0
                 ):
                     snapshots.append(prts_df.copy())
+                x_prev = prts_df.loc[n, ["x", "y", "z"]].to_numpy(dtype=float).copy()
+                u_prev = prts_df.loc[n, ["ux", "uy", "uz"]].to_numpy(dtype=float).copy()
+                t_prev = prts_df["time"].to_numpy(dtype=float)[n]
 
                 B = self._scale_B * self._fields.B(
                     prts_df.loc[n, ["x", "y", "z"]].to_numpy()
@@ -111,7 +118,44 @@ class boris_push_python:
                 prts_df.loc[n, "time"] += dt
                 step += 1
 
+                if snapshot_on_equator_crossing:
+                    x_new = prts_df.loc[n, ["x", "y", "z"]].to_numpy(dtype=float)
+                    if x_prev[2] * x_new[2] < 0.0 or x_prev[2] == 0.0:
+                        snapshots.append(
+                            self._equator_snapshot(
+                                prts_df.loc[[n]],
+                                x_prev,
+                                u_prev,
+                                t_prev,
+                                x_new,
+                                prts_df.loc[n, ["ux", "uy", "uz"]].to_numpy(
+                                    dtype=float
+                                ),
+                                prts_df["time"].to_numpy(dtype=float)[n],
+                            )
+                        )
+
         return prts_df, pd.concat(snapshots, ignore_index=True)
+
+    @staticmethod
+    def _equator_snapshot(
+        row: pd.DataFrame,
+        x_prev: np.ndarray,
+        u_prev: np.ndarray,
+        t_prev: float,
+        x: np.ndarray,
+        u: np.ndarray,
+        t: float,
+    ) -> pd.DataFrame:
+        """Linear interpolation of the step to z = 0, as one-row DataFrame."""
+        denom = x[2] - x_prev[2]
+        s1 = 1.0 if denom == 0.0 else x[2] / denom
+        s2 = 1.0 - s1
+        row = row.copy()
+        row.loc[:, ["x", "y", "z"]] = (x_prev * s1 + x * s2)[None, :]
+        row.loc[:, ["ux", "uy", "uz"]] = (u_prev * s1 + u * s2)[None, :]
+        row.loc[:, "time"] = t_prev * s1 + t * s2
+        return row
 
     def push_x(self, x: np.ndarray, u: np.ndarray, dt: float) -> np.ndarray:
         inv_gamma = 1.0 / np.sqrt(1 + np.linalg.norm(u) ** 2)
