@@ -6,7 +6,11 @@ Test Particle Integrators
 
 from __future__ import annotations
 
+from typing import Protocol
+
+import numpy as np
 import pandas as pd
+import scipy.integrate  # type: ignore[import-untyped]
 import xarray as xr
 
 from ggcmpy import (
@@ -131,3 +135,113 @@ class boris_cxx(boris_base):
             scale_r=scale_r,
             boris_push_cls=boris_push_cxx,
         )
+
+
+class emfields_jb(Protocol):
+    """Fields with B, E and the Jacobian JB of B, as needed by gc_integrator."""
+
+    def B(self, r: np.ndarray) -> np.ndarray: ...
+
+    def E(self, r: np.ndarray) -> np.ndarray: ...
+
+    def JB(self, r: np.ndarray) -> np.ndarray: ...
+
+
+class gc_integrator:
+    """
+    Integrate the guiding-center equations of motion (nonrelativistic).
+
+    The fields are given in grid units, as for the particle integrators: positions
+    in units of scale_r, B in units of scale_B and E in units of scale_E. The
+    rescaling is done here, so B, E, JB, initial_state and the output of __call__
+    are in SI. The fields must provide JB, the Jacobian of B with
+    JB[i, j] = dB_i / dx_j in grid units (e.g. emfields.yee_tsc_python).
+
+    The state is y = [x_gc, y_gc, z_gc, v_par, mu]: position in m, parallel
+    velocity in m/s, magnetic moment in J/T.
+
+    Methods:
+        initial_state(x0, v0):
+            Guiding-center state for a particle at x0 (m) with velocity v0 (m/s).
+        __call__(y0, t_eval):
+            Integrate from y0 and return a DataFrame sampled at t_eval (s).
+    """
+
+    def __init__(
+        self,
+        fields: emfields_jb,
+        q: float = constants.e,
+        m: float = constants.m_e,
+        scale_B: float = 1.0,
+        scale_E: float = 1.0,
+        scale_r: float = 1.0,
+    ):
+        self._fields = fields
+        self.q = q
+        self.m = m
+        self._scale_B = scale_B
+        self._scale_E = scale_E
+        self._scale_r = scale_r
+
+    def B(self, r: np.ndarray) -> np.ndarray:
+        return self._scale_B * np.asarray(self._fields.B(r / self._scale_r))
+
+    def E(self, r: np.ndarray) -> np.ndarray:
+        return self._scale_E * np.asarray(self._fields.E(r / self._scale_r))
+
+    def JB(self, r: np.ndarray) -> np.ndarray:
+        return (self._scale_B / self._scale_r) * np.asarray(
+            self._fields.JB(r / self._scale_r)
+        )
+
+    def initial_state(self, x0: np.ndarray, v0: np.ndarray) -> np.ndarray:
+        """
+        Guiding-center state [x_gc, y_gc, z_gc, v_par, mu] for a particle at x0 (m)
+        with velocity v0 (m/s). The gyro-offset is a single first-order step.
+        """
+        B = self.B(x0)
+        b_unit = B / np.linalg.norm(B)
+        x_gc = x0 + np.cross(v0, b_unit) / ((self.q / self.m) * np.linalg.norm(B))
+        B_gc = self.B(x_gc)
+        B_mag = np.linalg.norm(B_gc)
+        b_unit = B_gc / B_mag
+        v_par = np.dot(v0, b_unit)
+        v_perp = v0 - v_par * b_unit
+        mu = 0.5 * self.m * np.dot(v_perp, v_perp) / B_mag
+        return np.concatenate([x_gc, [v_par, mu]])
+
+    def _rhs(self, t: float, y: np.ndarray) -> np.ndarray:  # noqa: ARG002
+        x_gc = y[0:3]
+        v_par = y[3]
+        mu = y[4]
+        B = self.B(x_gc)
+        JB = self.JB(x_gc)
+        E = self.E(x_gc)
+        B_mag = np.linalg.norm(B)
+        b_unit = B / B_mag
+        # grad |B|_j = sum_i b_i dB_i/dx_j
+        grad_B = JB.T @ b_unit
+        curlB = np.array(
+            [JB[2, 1] - JB[1, 2], JB[0, 2] - JB[2, 0], JB[1, 0] - JB[0, 1]]
+        )
+        curlb = (curlB + np.cross(b_unit, grad_B)) / B_mag
+        B_star = B + (v_par * self.m / self.q) * curlb
+        E_star = E - (mu / self.q) * grad_B
+        inv_Bpar_star = 1.0 / np.dot(b_unit, B_star)
+        dx_gc_dt = (v_par * B_star + np.cross(E_star, b_unit)) * inv_Bpar_star
+        dv_par_dt = (self.q / self.m) * inv_Bpar_star * np.dot(B_star, E_star)
+        dmu_dt = 0.0  # mu is an adiabatic invariant
+        return np.concatenate([dx_gc_dt, [dv_par_dt, dmu_dt]])
+
+    def __call__(self, y0: np.ndarray, t_eval: np.ndarray) -> pd.DataFrame:
+        t_eval = np.asarray(t_eval, dtype=float)
+        sol = scipy.integrate.solve_ivp(
+            self._rhs,
+            (t_eval[0], t_eval[-1]),
+            np.asarray(y0, dtype=float),
+            t_eval=t_eval,
+            rtol=1e-8,
+        )
+        df = pd.DataFrame(sol.y.T, columns=["x_gc", "y_gc", "z_gc", "v_par", "mu"])
+        df.insert(0, "time", sol.t)
+        return df
