@@ -19,6 +19,9 @@ from . import legacy as legacy  # pylint: disable=useless-import-alias
 from .guiding_center import (  # pylint: disable=useless-import-alias
     to_guiding_center as to_guiding_center,
 )
+from .simulation import (  # pylint: disable=useless-import-alias
+    TraceSimulation as TraceSimulation,
+)
 
 # pylint: disable=C0103,I1101
 

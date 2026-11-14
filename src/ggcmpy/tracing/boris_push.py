@@ -135,6 +135,8 @@ class boris_push_python:
                             )
                         )
 
+        if not snapshots:
+            return prts_df, pd.DataFrame(columns=prts_df.columns)
         return prts_df, pd.concat(snapshots, ignore_index=True)
 
     @staticmethod
@@ -196,6 +198,10 @@ class boris_push_python:
 
 def particles_cxx_to_pandas(prts: _openggcm.tracing.particles) -> pd.DataFrame:
     _id, t, r, u = prts.to_tuple()
+    if len(t) == 0:
+        return pd.DataFrame(
+            columns=("id", "time", "x", "y", "z", "ux", "uy", "uz"), dtype=float
+        )
     df = pd.DataFrame(
         np.column_stack((t, r, u)),
         columns=("time", "x", "y", "z", "ux", "uy", "uz"),

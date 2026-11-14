@@ -290,3 +290,22 @@ def test_boris_snapshot_on_equator_crossing(boris_cls, fields_cls):
     assert np.allclose(snapshots.z, 0.0, atol=1e-10)
     assert np.all(snapshots.id == 5)
     assert np.all(np.diff(snapshots.time) > 0)
+
+
+@pytest.mark.parametrize(
+    ("boris_cls", "fields_cls"),
+    [
+        (integrator.boris_python, emfields.uniform_python),
+        (integrator.boris_cxx, emfields.uniform_cxx),
+    ],
+)
+def test_boris_no_snapshots_requested(boris_cls, fields_cls):
+    """without snapshot options, the integrator returns an empty snapshot frame with the particle columns"""
+    fields = fields_cls(E_0=[0.0, 0.0, 0.0], B_0=[1e-8, 0.0, 0.0])
+    prts_df = to_prts_df([make_particle(0, [0.0, 0.0, 0.0], [0.0, 1e6, 3e5])])
+    final, snapshots = boris_cls(fields, constants.e, constants.m_e).integrate(
+        prts_df, t_final=1e-6
+    )
+    assert len(snapshots) == 0
+    assert {"id", "time", "x", "y", "z", "ux", "uy", "uz"} <= set(snapshots.columns)
+    assert final.time.iloc[0] >= 1e-6

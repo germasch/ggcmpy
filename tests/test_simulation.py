@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+import xarray as xr
+
+from ggcmpy import constants
+from ggcmpy.tracing import TraceSimulation
+
+R_E = constants.radius_earth
+N = 9
+FIELD_NAMES = ["bx1", "by1", "bz1", "eflx", "efly", "eflz"]
+
+
+def make_dataset(bz_grid: float = 10.0) -> xr.Dataset:
+    """Two frames of a uniform field along z (bz_grid in units of scale_B = 1e-9 T)."""
+    x = y = z = np.linspace(-2.0, 2.0, N)  # [R_E]
+    times = np.array(
+        ["2000-01-01T00:00:00", "2000-01-01T00:00:01", "2000-01-01T00:00:02"],
+        dtype="datetime64[ns]",
+    )
+    shape = (len(times), N, N, N)  # (time, z, y, x)
+    data = {name: np.zeros(shape) for name in FIELD_NAMES}
+    data["bz1"][...] = bz_grid
+    return xr.Dataset(
+        {name: (("time", "z", "y", "x"), arr) for name, arr in data.items()},
+        coords={"x": x, "y": y, "z": z, "time": times},
+    )
+
+
+def make_prts(z0: float = -0.01) -> pd.DataFrame:
+    """One electron at z0 [R_E], moving along B (z) and gyrating in the x-y plane."""
+    v0 = np.array([0.0, 1e6, 3e5])  # [m/s]
+    gamma = 1.0 / np.sqrt(1.0 - (np.linalg.norm(v0) / constants.c) ** 2)
+    u0 = gamma * v0 / constants.c
+    return pd.DataFrame(
+        [[0.0, 0.0, 0.0, 0.0, z0, *u0]],
+        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz"],
+    )
+
+
+@pytest.fixture
+def sim() -> TraceSimulation:
+    return TraceSimulation(make_dataset(), -constants.e, constants.m_e)
+
+
+def test_trace_one_frame_passes_options_and_traces_to_next_frame(sim):
+    """snapshots on the equator are only recorded when asked for, and the particle is traced to the next frame"""
+    prts0, snaps, gcs = sim.trace_one_frame(
+        make_prts(), frame=0, snapshot_on_equator_crossing=True
+    )
+
+    assert len(snaps) >= 1
+    # the particle crosses z = 0 once, at about 0.21 s
+    assert np.allclose(snaps.z, 0.0, atol=1e-9)
+    # Boris steps are whole steps, so the particle ends within one step past 1 s
+    assert 1.0 <= prts0.time.iloc[0] < 1.001
+    assert {"x_gc", "y_gc", "z_gc", "u_par", "mu"} <= set(gcs.columns)
+
+
+def test_trace_one_frame_integrator_defaults_record_no_snapshots(sim):
+    """without options, the integrator's defaults apply: no snapshots"""
+    _, snaps, _ = sim.trace_one_frame(make_prts(), frame=0)
+    assert len(snaps) == 0
+
+
+def test_trace_one_frame_options_are_passed_through(sim):
+    """keyword arguments override the defaults and reach the integrator"""
+    _, snaps, _ = sim.trace_one_frame(
+        make_prts(),
+        frame=0,
+        snapshot_interval_steps=100,
+    )
+
+    # regular snapshots, not only the crossings: z changes along the orbit
+    assert len(snaps) > 10
+    assert np.abs(snaps.z).max() > 1e-4
+
+
+def test_frame_switch_uses_the_next_field(sim):
+    """the fields follow the frame: the next frame is the one set by trace_one_frame"""
+    sim.trace_one_frame(make_prts(), frame=1, t_final=1.5)
+    assert sim.frame == 1
+    assert sim.fields is not None
