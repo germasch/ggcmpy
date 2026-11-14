@@ -149,19 +149,25 @@ class emfields_jb(Protocol):
 
 class gc_integrator:
     """
-    Integrate the guiding-center equations of motion, with relativistic corrections,
-    for static fields.
+    Integrate guiding-center trajectories, with relativistic corrections, for static
+    fields. Works on guiding-center states, like boris_* works on particles.
+
+    Typical use, with the guiding-center state obtained from a particle:
+
+        gcs = guiding_center.to_guiding_center(prts_df, q, m, fields, scale_B, scale_E, scale_r)
+        gc = integrator.gc_integrator(fields, q, m, scale_B, scale_E, scale_r)
+        final_df, snapshots_df = gc.integrate(gcs, t_final, snapshot_interval=...)
 
     The fields are given in grid units, as for the particle integrators: positions
     in units of scale_r, B in units of scale_B and E in units of scale_E. The
-    rescaling is done here, so B, E, JB and initial_state are in SI. The fields
-    must provide JB, the Jacobian of B with JB[i, j] = dB_i / dx_j in grid units
-    (e.g. emfields.yee_tsc_python).
+    rescaling is done here, and DataFrames are in grid units (columns id, time, x_gc,
+    y_gc, z_gc, u_par, mu, where u_par = gamma v_par / c). The fields must provide
+    JB, the Jacobian of B with JB[i, j] = dB_i / dx_j in grid units (e.g.
+    emfields.yee_tsc_python).
 
-    The state is y = [x_gc, y_gc, z_gc, u_par, mu], with u_par = gamma v_par in
-    m/s and mu = gamma^2 m v_perp^2 / (2 B) conserved. gamma follows from mu and B:
-    gamma^2 = 1 + (u_par^2 + 2 mu B / m) / c^2. The output u_par is dimensionless,
-    gamma v_par / c.
+    Internally the state is y = [x_gc, y_gc, z_gc, u_par, mu] in SI, with u_par =
+    gamma v_par in m/s and mu = gamma^2 m v_perp^2 / (2 B) conserved. gamma follows
+    from mu and B: gamma^2 = 1 + (u_par^2 + 2 mu B / m) / c^2.
 
     The parallel equation and the magnetic moment follow Mignone et al. (2023,
     arXiv:2212.08064), with the L(v_E) and time-derivative terms left out. The
@@ -170,10 +176,8 @@ class gc_integrator:
     this reduces to the nonrelativistic guiding-center equations.
 
     Methods:
-        initial_state(x0, v0):
-            Guiding-center state for a particle at x0 (m) with velocity v0 (m/s).
-        __call__(y0, t_eval, rtol):
-            Integrate from y0 and return a DataFrame sampled at t_eval (s).
+        integrate(gcs_df, t_final, dt_max, snapshot_interval, rtol):
+            Returns (final_df, snapshots_df), as boris_* does for particles.
     """
 
     _columns: ClassVar[list[str]] = ["x_gc", "y_gc", "z_gc", "u_par", "mu"]
@@ -211,28 +215,6 @@ class gc_integrator:
             np.sqrt(1.0 + (u_par**2 + 2.0 * mu * B_mag / self.m) / constants.c**2)
         )
 
-    def initial_state(self, x0: np.ndarray, v0: np.ndarray) -> np.ndarray:
-        """
-        Guiding-center state [x_gc, y_gc, z_gc, u_par, mu] for a particle at x0 (m)
-        with velocity v0 (m/s). The gyro-offset is a single first-order step.
-        """
-        gamma0 = 1.0 / np.sqrt(1.0 - np.dot(v0, v0) / constants.c**2)
-        B = self.B(x0)
-        B_mag = np.linalg.norm(B)
-        b_unit = B / B_mag
-        E_perp = self.E(x0) - np.dot(self.E(x0), b_unit) * b_unit
-        if np.linalg.norm(E_perp) >= constants.c * B_mag:
-            msg = "|E_perp| >= c B: the guiding-center approximation fails"
-            raise ValueError(msg)
-        x_gc = x0 + gamma0 * self.m * np.cross(v0, b_unit) / (self.q * B_mag)
-        B_gc = self.B(x_gc)
-        B_gc_mag = np.linalg.norm(B_gc)
-        b_unit = B_gc / B_gc_mag
-        v_par = np.dot(v0, b_unit)
-        v_perp = v0 - v_par * b_unit
-        mu = 0.5 * gamma0**2 * self.m * np.dot(v_perp, v_perp) / B_gc_mag
-        return np.concatenate([x_gc, [gamma0 * v_par, mu]])
-
     def _rhs(self, t: float, y: np.ndarray) -> np.ndarray:  # noqa: ARG002
         x_gc = y[0:3]
         u_par = y[3]
@@ -257,28 +239,94 @@ class gc_integrator:
         du_par_dt = (self.q / self.m) * inv_Bpar_star * np.dot(B_star, E_star)
         return np.concatenate([dx_gc_dt, [du_par_dt, 0.0]])
 
-    def __call__(
-        self, y0: np.ndarray, t_eval: np.ndarray, rtol: float = 1e-8
-    ) -> pd.DataFrame:
+    def integrate(
+        self,
+        gcs_df: pd.DataFrame,
+        t_final: float,
+        dt_max: float | None = None,
+        snapshot_interval: float | None = None,
+        rtol: float = 1e-8,
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """
-        Integrate from y0 and return a DataFrame sampled at t_eval (s).
+        Integrate guiding centers from their current state to t_final (s).
 
-        Raises RuntimeError if the solver fails or the result is not finite, e.g.
-        when the guiding center leaves the grid of an interpolated field.
+        gcs_df has columns id, time, x_gc, y_gc, z_gc, u_par, mu, as returned by
+        guiding_center.to_guiding_center, in grid units. Returns (final_df,
+        snapshots_df) in the same units: final_df has one row per particle at
+        t_final, and snapshots_df the samples every snapshot_interval seconds
+        (plus start and t_final), or is empty if snapshot_interval is None.
+
+        Raises ValueError if |E_perp| >= c B at a starting position, and
+        RuntimeError if the solver fails or the result is not finite, e.g. when
+        the guiding center leaves the grid of an interpolated field.
         """
-        t_eval = np.asarray(t_eval, dtype=float)
+        finals = []
+        snapshots = []
+        for _, row in gcs_df.iterrows():
+            t0 = float(row.time)
+            y0 = np.array(
+                [
+                    self._scale_r * row.x_gc,
+                    self._scale_r * row.y_gc,
+                    self._scale_r * row.z_gc,
+                    constants.c * row.u_par,
+                    row.mu,
+                ]
+            )
+            self._check_gc_valid(y0[0:3])
+            if snapshot_interval is None:
+                t_eval = np.array([t0, t_final])
+            else:
+                t_eval = np.append(np.arange(t0, t_final, snapshot_interval), t_final)
+            df = self._integrate_one(y0, t_eval, rtol=rtol, max_step=dt_max)
+            df.insert(0, "id", row.id)
+            finals.append(df.iloc[[-1]])
+            if snapshot_interval is not None:
+                snapshots.append(df)
+        columns = ["id", "time", *self._columns]
+        final_df = (
+            pd.concat(finals, ignore_index=True)
+            if finals
+            else pd.DataFrame(columns=columns)
+        )
+        snapshots_df = (
+            pd.concat(snapshots, ignore_index=True)
+            if snapshots
+            else pd.DataFrame(columns=columns)
+        )
+        return final_df, snapshots_df
+
+    def _check_gc_valid(self, x: np.ndarray) -> None:
+        B = self.B(x)
+        b_unit = B / np.linalg.norm(B)
+        E = self.E(x)
+        E_perp = E - np.dot(E, b_unit) * b_unit
+        if np.linalg.norm(E_perp) >= constants.c * np.linalg.norm(B):
+            msg = "|E_perp| >= c B: the guiding-center approximation fails"
+            raise ValueError(msg)
+
+    def _integrate_one(
+        self,
+        y0: np.ndarray,
+        t_eval: np.ndarray,
+        rtol: float,
+        max_step: float | None,
+    ) -> pd.DataFrame:
+        """Integrate one state in SI units; returns grid-unit positions and dimensionless u_par."""
         sol = scipy.integrate.solve_ivp(
             self._rhs,
             (t_eval[0], t_eval[-1]),
-            np.asarray(y0, dtype=float),
+            y0,
             t_eval=t_eval,
             rtol=rtol,
+            max_step=np.inf if max_step is None else max_step,
         )
         if not sol.success or not np.all(np.isfinite(sol.y)):
             msg = f"guiding-center integration failed: {sol.message}"
             raise RuntimeError(msg)
         y = sol.y.T.copy()
-        y[:, 3] /= constants.c  # state is in m/s; output is dimensionless
+        y[:, 0:3] /= self._scale_r
+        y[:, 3] /= constants.c
         df = pd.DataFrame(y, columns=self._columns)
         df.insert(0, "time", sol.t)
         return df

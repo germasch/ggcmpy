@@ -8,6 +8,8 @@ from numpy.typing import ArrayLike
 from ggcmpy import constants
 from ggcmpy.tracing import guiding_center, integrator
 
+R_E = constants.radius_earth
+
 
 class emfields_gradient:
     """
@@ -16,7 +18,7 @@ class emfields_gradient:
         B(x) = (-Gz x, 0, B_0 + G x + Gz z), divergence-free, with a mirror force for Gz != 0
         E(x) = (0, E_0, 0)         (E x B drift along x, with v_E = E_0 / B_0)
 
-    JB[i, j] = dB_i / dx_j is exact. Grid units are not used (scale_* = 1).
+    JB[i, j] = dB_i / dx_j is exact.
     """
 
     def __init__(self, B_0: float, G: float, E_0: float, Gz: float = 0.0):
@@ -42,13 +44,53 @@ class emfields_gradient:
         return JB
 
 
-def make_prts_df(x0: np.ndarray, v0: np.ndarray) -> pd.DataFrame:
-    """Single particle (id 0) at time 0, with u = gamma v / c."""
+class emfields_grid_units(emfields_gradient):
+    """The same fields, taking positions in units of R_E, as ggcmpy.tracing fields do."""
+
+    def B(self, r: ArrayLike) -> np.ndarray:
+        return super().B(R_E * np.asarray(r, dtype=float))
+
+    def E(self, r: ArrayLike) -> np.ndarray:
+        return super().E(R_E * np.asarray(r, dtype=float))
+
+    def JB(self, r: ArrayLike) -> np.ndarray:
+        return R_E * super().JB(R_E * np.asarray(r, dtype=float))
+
+
+def make_prts_df(x0: np.ndarray, v0: np.ndarray, id: float = 0.0) -> pd.DataFrame:
+    """Single particle at time 0, with u = gamma v / c."""
     gamma = 1.0 / np.sqrt(1.0 - (np.linalg.norm(v0) / constants.c) ** 2)
     u0 = gamma * v0 / constants.c
     return pd.DataFrame(
-        [[0.0, 0.0, *x0, *u0]],
+        [[id, 0.0, *x0, *u0]],
         columns=["id", "time", "x", "y", "z", "ux", "uy", "uz"],
+    )
+
+
+def boris_gc(
+    fields: emfields_gradient,
+    q: float,
+    m: float,
+    x0: np.ndarray,
+    v0: np.ndarray,
+    t_final: float,
+    dt_max_gyro: float = 1.0 / 50.0,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Boris trajectory and the guiding centers derived from it, in SI units."""
+    boris = integrator.boris_python(fields, q, m)
+    _, df = boris.integrate(
+        make_prts_df(x0, v0),
+        t_final=t_final,
+        dt_max_gyro=dt_max_gyro,
+        snapshot_interval_steps=1,
+    )
+    return df, guiding_center.to_guiding_center(df, q, m, fields)
+
+
+def interp_to(df_ref: pd.DataFrame, t: np.ndarray, columns: list[str]) -> pd.DataFrame:
+    """Linearly interpolate the reference columns onto the times t."""
+    return pd.DataFrame(
+        {c: np.interp(t, df_ref.time.to_numpy(), df_ref[c].to_numpy()) for c in columns}
     )
 
 
@@ -67,28 +109,21 @@ def test_gc_integrator_matches_boris_guiding_center(n_gyro):
 
     x0 = np.zeros(3)  # [m]
     v0 = np.array([0.0, 1e6, 3e5])  # [m/s]: gyration plus parallel motion
-    v_perp = np.linalg.norm(v0[:2])
-    rho = m * v_perp / (abs(q) * B_0)  # gyroradius [m]
+    rho = m * np.linalg.norm(v0[:2]) / (abs(q) * B_0)  # gyroradius [m]
     omega = abs(q) * B_0 / m  # gyrofrequency [rad/s]
     t_final = n_gyro * 2 * np.pi / omega
 
-    boris = integrator.boris_python(fields, q, m)
-    _, df = boris.integrate(
-        make_prts_df(x0, v0),
-        t_final=t_final,
-        dt_max_gyro=1.0 / 50.0,
-        snapshot_interval_steps=1,
-    )
-    df_boris_gc = guiding_center.to_guiding_center(df, q, m, fields)
+    df, df_boris_gc = boris_gc(fields, q, m, x0, v0, t_final)
+    gcs = guiding_center.to_guiding_center(make_prts_df(x0, v0), q, m, fields)
 
     gc = integrator.gc_integrator(fields, q, m)
-    df_gc = gc(gc.initial_state(x0, v0), df.time.to_numpy())
+    _, df_gc = gc.integrate(gcs, df.time.iloc[-1], snapshot_interval=t_final / 200)
+    ref = interp_to(df_boris_gc, df_gc.time.to_numpy(), ["x_gc", "y_gc", "z_gc", "mu"])
 
-    assert len(df_gc) == len(df)
     # the guiding centers agree to 1% of the gyroradius
     pos_err = np.abs(
         df_gc[["x_gc", "y_gc", "z_gc"]].to_numpy()
-        - df_boris_gc[["x_gc", "y_gc", "z_gc"]].to_numpy()
+        - ref[["x_gc", "y_gc", "z_gc"]].to_numpy()
     )
     assert pos_err.max() < 1e-2 * rho
     # mu is conserved exactly by the integrator. The value agrees with the mean of
@@ -117,15 +152,16 @@ def test_gc_integrator_exb_drift(q, m):
     x0 = np.zeros(3)  # [m]
     v0 = np.array([0.0, 1e5, 2e5])  # [m/s]
     omega = abs(q) * B_0 / m  # [rad/s], the slower species has the longer period
-    t = np.linspace(0.0, 3 * 2 * np.pi / omega, 200)
+    t_final = 3 * 2 * np.pi / omega
+    gcs = guiding_center.to_guiding_center(make_prts_df(x0, v0), q, m, fields)
 
-    df = gc(gc.initial_state(x0, v0), t)
+    _, df = gc.integrate(gcs, t_final, snapshot_interval=t_final / 199)
 
     drift = E_0 / B_0  # [m/s]
     slope_x = np.polyfit(df.time, df.x_gc, 1)[0]
     assert np.isclose(slope_x, drift, rtol=1e-6, atol=0.0)
     # no drift along y (the direction of E), and u_par is constant
-    assert np.allclose(df.y_gc, df.y_gc.iloc[0], rtol=0.0, atol=1e-6 * drift * t[-1])
+    assert np.allclose(df.y_gc, df.y_gc.iloc[0], rtol=0.0, atol=1e-6 * drift * t_final)
     assert np.allclose(df.u_par, df.u_par.iloc[0], rtol=1e-8, atol=0.0)
     assert np.all(df.mu == df.mu.iloc[0])
 
@@ -140,15 +176,15 @@ def test_gc_integrator_raises_outside_field():
                 return np.full(3, np.nan)
             return super().B(r)
 
-    B_0 = 1e-8
-    fields = emfields_bounded(B_0, 0.0, 1e-4)
-    gc = integrator.gc_integrator(fields, -constants.e, constants.m_e)
-    x0 = np.zeros(3)
-    v0 = np.array([0.0, 1e5, 2e5])
+    fields = emfields_bounded(1e-8, 0.0, 1e-4)
+    q, m = -constants.e, constants.m_e
+    gcs = guiding_center.to_guiding_center(
+        make_prts_df(np.zeros(3), np.array([0.0, 1e5, 2e5])), q, m, fields
+    )
+    gc = integrator.gc_integrator(fields, q, m)
     # the E x B drift takes the guiding center past x = 1 m within this time
-    t = np.linspace(0.0, 1e-2, 50)
     with pytest.raises(RuntimeError, match="failed"):
-        gc(gc.initial_state(x0, v0), t)
+        gc.integrate(gcs, 1e-2)
 
 
 def test_gc_integrator_converged_in_tolerance():
@@ -156,19 +192,18 @@ def test_gc_integrator_converged_in_tolerance():
     q = -constants.e
     m = constants.m_e
     B_0 = 1e-8
-    G = B_0 / 1e5
-    fields = emfields_gradient(B_0, G, 1e-4)
+    fields = emfields_gradient(B_0, B_0 / 1e5, 1e-4)
     gc = integrator.gc_integrator(fields, q, m)
 
     x0 = np.zeros(3)
     v0 = np.array([0.0, 1e6, 3e5])
     rho = m * np.linalg.norm(v0[:2]) / (abs(q) * B_0)
     omega = abs(q) * B_0 / m
-    t = np.linspace(0.0, 20 * 2 * np.pi / omega, 400)
-    y0 = gc.initial_state(x0, v0)
+    t_final = 20 * 2 * np.pi / omega
+    gcs = guiding_center.to_guiding_center(make_prts_df(x0, v0), q, m, fields)
 
-    loose = gc(y0, t, rtol=1e-6)
-    tight = gc(y0, t, rtol=1e-11)
+    _, loose = gc.integrate(gcs, t_final, snapshot_interval=t_final / 399, rtol=1e-6)
+    _, tight = gc.integrate(gcs, t_final, snapshot_interval=t_final / 399, rtol=1e-11)
     err = np.abs(
         loose[["x_gc", "y_gc", "z_gc"]].to_numpy()
         - tight[["x_gc", "y_gc", "z_gc"]].to_numpy()
@@ -198,40 +233,147 @@ def test_gc_integrator_matches_boris_at_high_energy(n_gyro):
     omega = abs(q) * B_0 / (gamma * m)
     t_final = n_gyro * 2 * np.pi / omega
 
-    boris = integrator.boris_python(fields, q, m)
-    _, df = boris.integrate(
-        make_prts_df(x0, v0),
-        t_final=t_final,
-        dt_max_gyro=1.0 / 50.0,
-        snapshot_interval_steps=1,
-    )
-    df_boris_gc = guiding_center.to_guiding_center(df, q, m, fields)
+    df, df_boris_gc = boris_gc(fields, q, m, x0, v0, t_final)
+    gcs = guiding_center.to_guiding_center(make_prts_df(x0, v0), q, m, fields)
 
     gc = integrator.gc_integrator(fields, q, m)
-    df_gc = gc(gc.initial_state(x0, v0), df.time.to_numpy())
+    _, df_gc = gc.integrate(gcs, df.time.iloc[-1], snapshot_interval=t_final / 200)
+    ref = interp_to(
+        df_boris_gc, df_gc.time.to_numpy(), ["x_gc", "y_gc", "z_gc", "u_par", "mu"]
+    )
 
     pos_err = np.abs(
         df_gc[["x_gc", "y_gc", "z_gc"]].to_numpy()
-        - df_boris_gc[["x_gc", "y_gc", "z_gc"]].to_numpy()
+        - ref[["x_gc", "y_gc", "z_gc"]].to_numpy()
     )
     assert pos_err.max() < 2e-3 * rho
     # u_par = gamma v_par / c, and the mirror force changes it along the orbit
-    assert (
-        np.abs(df_gc.u_par - df_boris_gc.u_par).max()
-        < 2e-3 * np.abs(df_boris_gc.u_par).max()
-    )
+    assert np.abs(df_gc.u_par - ref.u_par).max() < 2e-3 * np.abs(ref.u_par).max()
     assert np.all(df_gc.mu == df_gc.mu.iloc[0])
     assert np.isclose(df_gc.mu.iloc[0], df_boris_gc.mu.mean(), rtol=1e-5, atol=0.0)
 
 
 def test_gc_integrator_rejects_e_above_b():
-    """the initial state is refused if E_perp >= c B"""
+    """integration is refused if E_perp >= c B at a starting position"""
 
     class emfields_strong_E(emfields_gradient):
         def E(self, r: ArrayLike) -> np.ndarray:  # noqa: ARG002
             return np.array([0.0, 2 * constants.c * self.B_0, 0.0])
 
     fields = emfields_strong_E(1e-8, 0.0, 0.0)
-    gc = integrator.gc_integrator(fields, -constants.e, constants.m_e)
+    q, m = -constants.e, constants.m_e
+    gcs = guiding_center.to_guiding_center(
+        make_prts_df(np.zeros(3), np.array([0.0, 1e6, 0.0])), q, m, fields
+    )
+    gc = integrator.gc_integrator(fields, q, m)
     with pytest.raises(ValueError, match="guiding-center approximation fails"):
-        gc.initial_state(np.zeros(3), np.array([0.0, 1e6, 0.0]))
+        gc.integrate(gcs, 1e-6)
+
+
+def test_gc_integrator_particles_are_independent_and_keep_id():
+    """each row is integrated on its own, and the id is preserved"""
+    q, m = -constants.e, constants.m_e
+    B_0 = 1e-8
+    fields = emfields_gradient(B_0, B_0 / 1e5, 1e-4)
+    gc = integrator.gc_integrator(fields, q, m)
+    omega = abs(q) * B_0 / m
+    t_final = 2 * 2 * np.pi / omega
+
+    v_a = np.array([0.0, 1e6, 3e5])
+    v_b = np.array([0.0, 5e5, -1e5])
+    gcs_a = guiding_center.to_guiding_center(
+        make_prts_df(np.zeros(3), v_a, id=7.0), q, m, fields
+    )
+    gcs_b = guiding_center.to_guiding_center(
+        make_prts_df(np.array([10.0, 0, 0]), v_b, id=3.0), q, m, fields
+    )
+    gcs = pd.concat([gcs_a, gcs_b], ignore_index=True)
+
+    final, _ = gc.integrate(gcs, t_final)
+    final_a, _ = gc.integrate(gcs_a, t_final)
+    final_b, _ = gc.integrate(gcs_b, t_final)
+
+    assert list(final.id) == [7.0, 3.0]
+    np.testing.assert_allclose(
+        final.iloc[0].to_numpy(), final_a.iloc[0].to_numpy(), rtol=1e-12
+    )
+    np.testing.assert_allclose(
+        final.iloc[1].to_numpy(), final_b.iloc[0].to_numpy(), rtol=1e-12
+    )
+
+
+def test_gc_integrator_snapshot_grid_and_columns():
+    """snapshots are on a regular grid including start and t_final, with the input columns"""
+    q, m = -constants.e, constants.m_e
+    B_0 = 1e-8
+    fields = emfields_gradient(B_0, B_0 / 1e5, 1e-4)
+    gc = integrator.gc_integrator(fields, q, m)
+    gcs = guiding_center.to_guiding_center(
+        make_prts_df(np.zeros(3), np.array([0.0, 1e6, 3e5])), q, m, fields
+    )
+    t_final = 1e-3
+    interval = 1e-4
+
+    final, snaps = gc.integrate(gcs, t_final, snapshot_interval=interval)
+
+    np.testing.assert_allclose(snaps.time.to_numpy()[0], 0.0)
+    np.testing.assert_allclose(snaps.time.to_numpy()[-1], t_final)
+    np.testing.assert_allclose(np.diff(snaps.time.to_numpy()[:-1]), interval, rtol=1e-9)
+    expected = ["id", "time", "x_gc", "y_gc", "z_gc", "u_par", "mu"]
+    assert list(final.columns) == expected
+    assert list(snaps.columns) == expected
+    assert set(expected) <= set(gcs.columns)
+
+
+def test_gc_integrator_continues_from_output():
+    """integrating to T/2 and then from the output to T equals one run to T"""
+    q, m = -constants.e, constants.m_e
+    B_0 = 1e-8
+    fields = emfields_gradient(B_0, B_0 / 1e5, 1e-4)
+    gc = integrator.gc_integrator(fields, q, m)
+    gcs = guiding_center.to_guiding_center(
+        make_prts_df(np.zeros(3), np.array([0.0, 1e6, 3e5])), q, m, fields
+    )
+    omega = abs(q) * B_0 / m
+    t_final = 4 * 2 * np.pi / omega
+    rho = m * 1e6 / (abs(q) * B_0)
+
+    half, _ = gc.integrate(gcs, t_final / 2)
+    continued, _ = gc.integrate(half, t_final)
+    full, _ = gc.integrate(gcs, t_final)
+
+    err = np.abs(
+        continued[["x_gc", "y_gc", "z_gc"]].to_numpy()
+        - full[["x_gc", "y_gc", "z_gc"]].to_numpy()
+    )
+    assert err.max() < 1e-6 * rho
+
+
+def test_gc_integrator_scale_r_matches_si():
+    """positions in R_E with scale_r = R_E give the same result as SI positions"""
+    q, m = -constants.e, constants.m_e
+    B_0 = 1e-8
+    x0 = np.zeros(3)
+    v0 = np.array([0.0, 1e6, 3e5])
+    omega = abs(q) * B_0 / m
+    t_final = 3 * 2 * np.pi / omega
+
+    fields_si = emfields_gradient(B_0, B_0 / 1e5, 1e-4)
+    gc_si = integrator.gc_integrator(fields_si, q, m)
+    gcs_si = guiding_center.to_guiding_center(make_prts_df(x0, v0), q, m, fields_si)
+    final_si, _ = gc_si.integrate(gcs_si, t_final)
+
+    fields_grid = emfields_grid_units(B_0, B_0 / 1e5, 1e-4)
+    gc_grid = integrator.gc_integrator(fields_grid, q, m, scale_r=R_E)
+    gcs_grid = guiding_center.to_guiding_center(
+        make_prts_df(x0 / R_E, v0), q, m, fields_grid, scale_r=R_E
+    )
+    final_grid, _ = gc_grid.integrate(gcs_grid, t_final)
+
+    np.testing.assert_allclose(
+        final_grid[["x_gc", "y_gc", "z_gc"]].to_numpy(),
+        final_si[["x_gc", "y_gc", "z_gc"]].to_numpy() / R_E,
+        rtol=1e-9,
+    )
+    np.testing.assert_allclose(final_grid.u_par, final_si.u_par, rtol=1e-9)
+    np.testing.assert_allclose(final_grid.mu, final_si.mu, rtol=1e-9)
