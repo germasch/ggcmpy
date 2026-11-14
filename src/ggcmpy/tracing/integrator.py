@@ -148,8 +148,6 @@ class emfields_jb(Protocol):
 
 
 class gc_integrator:
-    _columns: ClassVar[list[str]] = ["x_gc", "y_gc", "z_gc", "v_par", "mu"]
-
     """
     Integrate the guiding-center equations of motion (nonrelativistic).
 
@@ -168,6 +166,8 @@ class gc_integrator:
         __call__(y0, t_eval):
             Integrate from y0 and return a DataFrame sampled at t_eval (s).
     """
+
+    _columns: ClassVar[list[str]] = ["x_gc", "y_gc", "z_gc", "u_par", "mu"]
 
     def __init__(
         self,
@@ -255,7 +255,9 @@ class gc_integrator:
         if not sol.success or not np.all(np.isfinite(sol.y)):
             msg = f"guiding-center integration failed: {sol.message}"
             raise RuntimeError(msg)
-        df = pd.DataFrame(sol.y.T, columns=self._columns)
+        y = sol.y.T.copy()
+        y[:, 3] /= constants.c  # state is in m/s; output is dimensionless
+        df = pd.DataFrame(y, columns=self._columns)
         df.insert(0, "time", sol.t)
         return df
 
@@ -273,8 +275,6 @@ class gc_relativistic_integrator(gc_integrator):
     drifts keep the nonrelativistic structure with v_par = u_par / gamma. Using
     p_par = m u_par in B* gives the usual form for the curvature term.
     """
-
-    _columns: ClassVar[list[str]] = ["x_gc", "y_gc", "z_gc", "u_par", "mu"]
 
     def _gamma(self, u_par: float, mu: float, B_mag: float) -> float:
         return float(

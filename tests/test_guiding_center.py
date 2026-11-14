@@ -49,5 +49,5 @@ def test_guiding_center_uniform_gyration():
     assert np.std(df_gc.y_gc) < 1e-2 * r_ce
     assert np.allclose(df_gc.z_gc, 0.0)
     # parallel velocity is zero, and the magnetic moment is conserved
-    assert np.allclose(df_gc.v_par, 0.0, atol=1e-2 * np.linalg.norm(u0))
+    assert np.allclose(df_gc.u_par, 0.0, atol=1e-2 * np.linalg.norm(u0))
     assert np.std(df_gc.mu) < 1e-2 * np.mean(df_gc.mu)

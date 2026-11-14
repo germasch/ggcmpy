@@ -49,10 +49,10 @@ class calc_guiding_center:
             x = np.array([row.x, row.y, row.z])
             u = np.array([row.ux, row.uy, row.uz])
 
-            x_gc, y_gc, z_gc, v_par, mu, E_kin = self._to_guiding_center(x, u)
+            x_gc, y_gc, z_gc, u_par, mu, E_kin = self._to_guiding_center(x, u)
             return pd.Series(
-                [row.id, row.time, x_gc, y_gc, z_gc, v_par, mu, E_kin],
-                index=["id", "time", "x_gc", "y_gc", "z_gc", "v_par", "mu", "E_kin"],
+                [row.id, row.time, x_gc, y_gc, z_gc, u_par, mu, E_kin],
+                index=["id", "time", "x_gc", "y_gc", "z_gc", "u_par", "mu", "E_kin"],
             )
 
         assert len(args) == 2, "Expected either a single row or two arguments (x, u)"
