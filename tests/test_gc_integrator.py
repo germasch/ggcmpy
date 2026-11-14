@@ -13,27 +13,32 @@ class emfields_gradient:
     """
     Analytic fields with a gradient and E x B drift, in SI units:
 
-        B(x) = (0, 0, B_0 + G x)   (so grad |B| is along x and curl B != 0)
+        B(x) = (-Gz x, 0, B_0 + G x + Gz z), divergence-free, with a mirror force for Gz != 0
         E(x) = (0, E_0, 0)         (E x B drift along x, with v_E = E_0 / B_0)
 
     JB[i, j] = dB_i / dx_j is exact. Grid units are not used (scale_* = 1).
     """
 
-    def __init__(self, B_0: float, G: float, E_0: float):
+    def __init__(self, B_0: float, G: float, E_0: float, Gz: float = 0.0):
         self.B_0 = B_0
         self.G = G
         self.E_0 = E_0
+        self.Gz = Gz
 
     def B(self, r: ArrayLike) -> np.ndarray:
         r = np.asarray(r, dtype=float)
-        return np.array([0.0, 0.0, self.B_0 + self.G * r[0]])
+        return np.array(
+            [-self.Gz * r[0], 0.0, self.B_0 + self.G * r[0] + self.Gz * r[2]]
+        )
 
     def E(self, r: ArrayLike) -> np.ndarray:  # noqa: ARG002
         return np.array([0.0, self.E_0, 0.0])
 
     def JB(self, r: ArrayLike) -> np.ndarray:  # noqa: ARG002
         JB = np.zeros((3, 3))
+        JB[0, 0] = -self.Gz
         JB[2, 0] = self.G
+        JB[2, 2] = self.Gz
         return JB
 
 
@@ -119,9 +124,9 @@ def test_gc_integrator_exb_drift(q, m):
     drift = E_0 / B_0  # [m/s]
     slope_x = np.polyfit(df.time, df.x_gc, 1)[0]
     assert np.isclose(slope_x, drift, rtol=1e-6, atol=0.0)
-    # no drift along y (the direction of E), and v_par is constant
+    # no drift along y (the direction of E), and u_par is constant
     assert np.allclose(df.y_gc, df.y_gc.iloc[0], rtol=0.0, atol=1e-6 * drift * t[-1])
-    assert np.allclose(df.v_par, df.v_par.iloc[0], rtol=1e-8, atol=0.0)
+    assert np.allclose(df.u_par, df.u_par.iloc[0], rtol=1e-8, atol=0.0)
     assert np.all(df.mu == df.mu.iloc[0])
 
 
@@ -181,7 +186,7 @@ def test_gc_relativistic_matches_boris_guiding_center(n_gyro):
     m = constants.m_e
     B_0 = 2.5e-4  # [T]
     L = 1e5  # [m], gradient length scale
-    fields = emfields_gradient(B_0, B_0 / L, 1.0)
+    fields = emfields_gradient(B_0, B_0 / L, 1.0, Gz=B_0 / L)
 
     x0 = np.zeros(3)
     E_kin = 1e7 * constants.e  # [J], 10 MeV
@@ -210,6 +215,11 @@ def test_gc_relativistic_matches_boris_guiding_center(n_gyro):
         - df_boris_gc[["x_gc", "y_gc", "z_gc"]].to_numpy()
     )
     assert pos_err.max() < 2e-3 * rho
+    # u_par = gamma v_par / c, and the mirror force changes it along the orbit
+    assert (
+        np.abs(df_gc.u_par - df_boris_gc.u_par).max()
+        < 2e-3 * np.abs(df_boris_gc.u_par).max()
+    )
     assert np.all(df_gc.mu == df_gc.mu.iloc[0])
     assert np.isclose(df_gc.mu.iloc[0], df_boris_gc.mu.mean(), rtol=1e-5, atol=0.0)
 
