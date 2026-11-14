@@ -7,6 +7,7 @@ from numpy.typing import ArrayLike
 
 from ggcmpy import constants
 from ggcmpy.tracing import guiding_center, integrator
+from ggcmpy.tracing.integrator import gc_state
 
 R_E = constants.radius_earth
 
@@ -166,8 +167,8 @@ def test_gc_integrator_exb_drift(q, m):
     assert np.all(df.mu == df.mu.iloc[0])
 
 
-def test_gc_integrator_raises_outside_field():
-    """the integration fails if the guiding center leaves the region where B is defined"""
+def test_gc_integrator_stops_at_field_boundary():
+    """a particle stops where the field becomes invalid, with state FIELD_INVALID"""
 
     class emfields_bounded(emfields_gradient):
         def B(self, r: ArrayLike) -> np.ndarray:
@@ -183,8 +184,11 @@ def test_gc_integrator_raises_outside_field():
     )
     gc = integrator.gc_integrator(fields, q, m)
     # the E x B drift takes the guiding center past x = 1 m within this time
-    with pytest.raises(RuntimeError, match="failed"):
-        gc.integrate(gcs, 1e-2)
+    final, _ = gc.integrate(gcs, 1e-2)
+
+    assert final.state.iloc[0] == gc_state.FIELD_INVALID
+    assert final.time.iloc[0] < 1e-2
+    np.testing.assert_allclose(final.x_gc.iloc[0], 1.0, rtol=1e-6)
 
 
 def test_gc_integrator_converged_in_tolerance():
@@ -253,8 +257,8 @@ def test_gc_integrator_matches_boris_at_high_energy(n_gyro):
     assert np.isclose(df_gc.mu.iloc[0], df_boris_gc.mu.mean(), rtol=1e-5, atol=0.0)
 
 
-def test_gc_integrator_rejects_e_above_b():
-    """integration is refused if E_perp >= c B at a starting position"""
+def test_gc_integrator_stops_at_start_if_gca_violated():
+    """a particle that violates the GCA at its starting position stops at once"""
 
     class emfields_strong_E(emfields_gradient):
         def E(self, r: ArrayLike) -> np.ndarray:  # noqa: ARG002
@@ -266,8 +270,25 @@ def test_gc_integrator_rejects_e_above_b():
         make_prts_df(np.zeros(3), np.array([0.0, 1e6, 0.0])), q, m, fields
     )
     gc = integrator.gc_integrator(fields, q, m)
-    with pytest.raises(ValueError, match="guiding-center approximation fails"):
-        gc.integrate(gcs, 1e-6)
+    final, _ = gc.integrate(gcs, 1e-6)
+
+    assert final.state.iloc[0] == gc_state.GCA_VIOLATED
+    assert final.time.iloc[0] == 0.0
+
+
+def test_gc_integrator_eps_criterion_stops_at_start():
+    """rho / L above eps_max is a GCA violation"""
+    q, m = -constants.e, constants.m_e
+    B_0 = 1e-8
+    fields = emfields_gradient(B_0, B_0 / 1e5, 1e-4)
+    gcs = guiding_center.to_guiding_center(
+        make_prts_df(np.zeros(3), np.array([0.0, 1e6, 3e5])), q, m, fields
+    )
+    gc = integrator.gc_integrator(fields, q, m)
+    final, _ = gc.integrate(gcs, 1e-3, eps_max=1e-4)
+    assert final.state.iloc[0] == gc_state.GCA_VIOLATED
+    final_ok, _ = gc.integrate(gcs, 1e-3)
+    assert final_ok.state.iloc[0] == gc_state.VALID
 
 
 def test_gc_integrator_particles_are_independent_and_keep_id():
@@ -319,10 +340,10 @@ def test_gc_integrator_snapshot_grid_and_columns():
     np.testing.assert_allclose(snaps.time.to_numpy()[0], 0.0)
     np.testing.assert_allclose(snaps.time.to_numpy()[-1], t_final)
     np.testing.assert_allclose(np.diff(snaps.time.to_numpy()[:-1]), interval, rtol=1e-9)
-    expected = ["id", "time", "x_gc", "y_gc", "z_gc", "u_par", "mu"]
+    expected = ["id", "time", "x_gc", "y_gc", "z_gc", "u_par", "mu", "state"]
     assert list(final.columns) == expected
     assert list(snaps.columns) == expected
-    assert set(expected) <= set(gcs.columns)
+    assert set(expected) - {"state"} <= set(gcs.columns)
 
 
 def test_gc_integrator_continues_from_output():

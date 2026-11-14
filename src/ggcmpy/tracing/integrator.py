@@ -6,6 +6,7 @@ Test Particle Integrators
 
 from __future__ import annotations
 
+from enum import IntEnum
 from typing import ClassVar, Protocol
 
 import numpy as np
@@ -147,6 +148,20 @@ class emfields_jb(Protocol):
     def JB(self, r: np.ndarray) -> np.ndarray: ...
 
 
+class gc_state(IntEnum):
+    """State of a guiding-center particle after integration."""
+
+    VALID = 0  # GCA holds, the particle is within the field data
+    FIELD_INVALID = (
+        1  # B, E or JB is not finite: left the domain, or inside the inner sphere
+    )
+    GCA_VIOLATED = 2  # |E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max
+    SOLVER_FAILED = 3  # the ODE solver failed
+
+
+_EVENT_CODES = (gc_state.FIELD_INVALID, gc_state.GCA_VIOLATED)
+
+
 class gc_integrator:
     """
     Integrate guiding-center trajectories, with relativistic corrections, for static
@@ -217,6 +232,9 @@ class gc_integrator:
 
     def _rhs(self, t: float, y: np.ndarray) -> np.ndarray:  # noqa: ARG002
         x_gc = y[0:3]
+        if not self.field_valid(x_gc):
+            # keep the solver away from NaN; the field event ends the integration
+            return np.zeros(5)
         u_par = y[3]
         mu = y[4]
         B = self.B(x_gc)
@@ -239,6 +257,13 @@ class gc_integrator:
         du_par_dt = (self.q / self.m) * inv_Bpar_star * np.dot(B_star, E_star)
         return np.concatenate([dx_gc_dt, [du_par_dt, 0.0]])
 
+    def field_valid(self, x: np.ndarray) -> bool:
+        """False if B, E or JB is not finite at position x (m), or B vanishes there."""
+        B = self.B(x)
+        if not np.all(np.isfinite(B)) or np.linalg.norm(B) == 0.0:
+            return False
+        return bool(np.all(np.isfinite(self.E(x))) and np.all(np.isfinite(self.JB(x))))
+
     def integrate(
         self,
         gcs_df: pd.DataFrame,
@@ -246,19 +271,19 @@ class gc_integrator:
         dt_max: float | None = None,
         snapshot_interval: float | None = None,
         rtol: float = 1e-8,
+        eps_max: float = 0.1,
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """
         Integrate guiding centers from their current state to t_final (s).
 
         gcs_df has columns id, time, x_gc, y_gc, z_gc, u_par, mu, as returned by
         guiding_center.to_guiding_center, in grid units. Returns (final_df,
-        snapshots_df) in the same units: final_df has one row per particle at
-        t_final, and snapshots_df the samples every snapshot_interval seconds
-        (plus start and t_final), or is empty if snapshot_interval is None.
-
-        Raises ValueError if |E_perp| >= c B at a starting position, and
-        RuntimeError if the solver fails or the result is not finite, e.g. when
-        the guiding center leaves the grid of an interpolated field.
+        snapshots_df) in the same units, with a state column (gc_state). Each
+        particle stops at its first event: invalid field data, or a GCA violation
+        (|E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max). Its last row is the
+        state at that event, with the code of that event. final_df has one row per
+        particle; snapshots_df has the samples every snapshot_interval seconds (plus
+        start and the stop time), or is empty if snapshot_interval is None.
         """
         finals = []
         snapshots = []
@@ -273,17 +298,16 @@ class gc_integrator:
                     row.mu,
                 ]
             )
-            self._check_gc_valid(y0[0:3])
             if snapshot_interval is None:
                 t_eval = np.array([t0, t_final])
             else:
                 t_eval = np.append(np.arange(t0, t_final, snapshot_interval), t_final)
-            df = self._integrate_one(y0, t_eval, rtol=rtol, max_step=dt_max)
+            df = self._integrate_one(y0, t_eval, rtol, dt_max, eps_max)
             df.insert(0, "id", row.id)
             finals.append(df.iloc[[-1]])
             if snapshot_interval is not None:
                 snapshots.append(df)
-        columns = ["id", "time", *self._columns]
+        columns = ["id", "time", *self._columns, "state"]
         final_df = (
             pd.concat(finals, ignore_index=True)
             if finals
@@ -296,14 +320,31 @@ class gc_integrator:
         )
         return final_df, snapshots_df
 
-    def _check_gc_valid(self, x: np.ndarray) -> None:
+    def _margins(
+        self, t: float, y: np.ndarray, eps_max: float
+    ) -> dict[gc_state, float]:
+        """Margins for each condition: positive means valid, negative means violated."""
+        x = y[0:3]
+        if not self.field_valid(x):
+            # leaving the field is reported by FIELD_INVALID alone
+            return {gc_state.FIELD_INVALID: -1.0, gc_state.GCA_VIOLATED: 1.0}
         B = self.B(x)
-        b_unit = B / np.linalg.norm(B)
+        B_mag = float(np.linalg.norm(B))
+        b_unit = B / B_mag
         E = self.E(x)
         E_perp = E - np.dot(E, b_unit) * b_unit
-        if np.linalg.norm(E_perp) >= constants.c * np.linalg.norm(B):
-            msg = "|E_perp| >= c B: the guiding-center approximation fails"
-            raise ValueError(msg)
+        grad_B = self.JB(x).T @ b_unit
+        rho = np.sqrt(2.0 * self.m * y[4] / B_mag) / abs(self.q)
+        eps = rho * np.linalg.norm(grad_B) / B_mag
+        dxdt = self._rhs(t, y)[0:3]
+        return {
+            gc_state.FIELD_INVALID: 1.0,
+            gc_state.GCA_VIOLATED: min(
+                constants.c * B_mag - np.linalg.norm(E_perp),
+                constants.c - np.linalg.norm(dxdt),
+                eps_max - eps,
+            ),
+        }
 
     def _integrate_one(
         self,
@@ -311,22 +352,63 @@ class gc_integrator:
         t_eval: np.ndarray,
         rtol: float,
         max_step: float | None,
+        eps_max: float,
     ) -> pd.DataFrame:
-        """Integrate one state in SI units; returns grid-unit positions and dimensionless u_par."""
+        """
+        Integrate one particle in SI units, stopping at its first event. Returns the
+        samples in grid units (positions, dimensionless u_par) with the state column.
+        """
+        t0, t_final = t_eval[0], t_eval[-1]
+        start = self._margins(t0, y0, eps_max)
+        if any(v < 0 for v in start.values()):
+            code = next(k for k, v in start.items() if v < 0)
+            return self._to_frame(t_eval[:1], y0[:, None], code)
+
+        def make_event(code: gc_state):
+            def event(t: float, y: np.ndarray) -> float:
+                return self._margins(t, y, eps_max)[code]
+
+            event.terminal = True  # type: ignore[attr-defined]
+            event.direction = -1  # type: ignore[attr-defined]
+            return event
+
         sol = scipy.integrate.solve_ivp(
             self._rhs,
-            (t_eval[0], t_eval[-1]),
+            (t0, t_final),
             y0,
             t_eval=t_eval,
             rtol=rtol,
             max_step=np.inf if max_step is None else max_step,
+            events=[make_event(c) for c in _EVENT_CODES],
         )
-        if not sol.success or not np.all(np.isfinite(sol.y)):
-            msg = f"guiding-center integration failed: {sol.message}"
-            raise RuntimeError(msg)
-        y = sol.y.T.copy()
+        if not sol.success:
+            ok = np.all(np.isfinite(sol.y), axis=0)
+            return self._to_frame(sol.t[ok], sol.y[:, ok], gc_state.SOLVER_FAILED)
+
+        t_arr, y_arr = sol.t, sol.y
+        fired = [
+            (ts[0], ys[0], code)
+            for ts, ys, code in zip(
+                sol.t_events, sol.y_events, _EVENT_CODES, strict=True
+            )
+            if len(ts) > 0
+        ]
+        code = gc_state.VALID
+        if fired:
+            # solve_ivp leaves the event point out of sol.t, so append it
+            t_ev, y_ev, code = min(fired, key=lambda f: f[0])
+            t_arr = np.append(t_arr, t_ev)
+            y_arr = np.column_stack([y_arr, y_ev])
+        states = np.zeros(len(t_arr), dtype=int)
+        states[-1] = code
+        return self._to_frame(t_arr, y_arr, states)
+
+    def _to_frame(self, t: np.ndarray, y: np.ndarray, state) -> pd.DataFrame:
+        """Samples in SI (y has one column per sample) -> grid-unit DataFrame."""
+        y = y.T.copy()
         y[:, 0:3] /= self._scale_r
         y[:, 3] /= constants.c
         df = pd.DataFrame(y, columns=self._columns)
-        df.insert(0, "time", sol.t)
+        df.insert(0, "time", np.asarray(t, dtype=float))
+        df["state"] = np.broadcast_to(np.asarray(state, dtype=int), (len(df),))
         return df
