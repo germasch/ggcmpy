@@ -272,6 +272,7 @@ class gc_integrator:
         snapshot_interval: float | None = None,
         rtol: float = 1e-8,
         eps_max: float = 0.1,
+        snapshot_on_equator_crossing: bool = False,
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """
         Integrate guiding centers from their current state to t_final (s).
@@ -283,7 +284,9 @@ class gc_integrator:
         (|E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max). Its last row is the
         state at that event, with the code of that event. final_df has one row per
         particle; snapshots_df has the samples every snapshot_interval seconds (plus
-        start and the stop time), or is empty if snapshot_interval is None.
+        start and the stop time), and, if snapshot_on_equator_crossing, the states
+        where z_gc crosses zero. Unlike boris_*, the crossing is located exactly by
+        the ODE solver, not interpolated within a step.
         """
         finals = []
         snapshots = []
@@ -302,11 +305,21 @@ class gc_integrator:
                 t_eval = np.array([t0, t_final])
             else:
                 t_eval = np.append(np.arange(t0, t_final, snapshot_interval), t_final)
-            df = self._integrate_one(y0, t_eval, rtol, dt_max, eps_max)
+            df, equator = self._integrate_one(
+                y0, t_eval, rtol, dt_max, eps_max, snapshot_on_equator_crossing
+            )
             df.insert(0, "id", row.id)
             finals.append(df.iloc[[-1]])
-            if snapshot_interval is not None:
-                snapshots.append(df)
+            parts = [df] if snapshot_interval is not None else []
+            if len(equator) > 0:
+                equator.insert(0, "id", row.id)
+                parts.append(equator)
+            if parts:
+                snapshots.append(
+                    pd.concat(parts, ignore_index=True).sort_values(
+                        "time", kind="stable"
+                    )
+                )
         columns = ["id", "time", *self._columns, "state"]
         final_df = (
             pd.concat(finals, ignore_index=True)
@@ -353,16 +366,19 @@ class gc_integrator:
         rtol: float,
         max_step: float | None,
         eps_max: float,
-    ) -> pd.DataFrame:
+        equator: bool,
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """
         Integrate one particle in SI units, stopping at its first event. Returns the
-        samples in grid units (positions, dimensionless u_par) with the state column.
+        samples in grid units (positions, dimensionless u_par, state), and the states
+        at z_gc = 0 crossings if equator is set (empty otherwise).
         """
         t0, t_final = t_eval[0], t_eval[-1]
+        no_equator = self._to_frame(np.empty(0), np.empty((5, 0)), 0)
         start = self._margins(t0, y0, eps_max)
         if any(v < 0 for v in start.values()):
             code = next(k for k, v in start.items() if v < 0)
-            return self._to_frame(t_eval[:1], y0[:, None], code)
+            return self._to_frame(t_eval[:1], y0[:, None], code), no_equator
 
         def make_event(code: gc_state):
             def event(t: float, y: np.ndarray) -> float:
@@ -372,6 +388,15 @@ class gc_integrator:
             event.direction = -1  # type: ignore[attr-defined]
             return event
 
+        def z_event(t: float, y: np.ndarray) -> float:  # noqa: ARG001
+            return float(y[2])
+
+        z_event.terminal = False  # type: ignore[attr-defined]
+        z_event.direction = 0  # type: ignore[attr-defined]
+
+        events = [make_event(c) for c in _EVENT_CODES]
+        if equator:
+            events.append(z_event)
         sol = scipy.integrate.solve_ivp(
             self._rhs,
             (t0, t_final),
@@ -379,17 +404,30 @@ class gc_integrator:
             t_eval=t_eval,
             rtol=rtol,
             max_step=np.inf if max_step is None else max_step,
-            events=[make_event(c) for c in _EVENT_CODES],
+            events=events,
         )
+        equator_df = no_equator
+        if equator and len(sol.t_events[-1]) > 0:
+            equator_df = self._to_frame(
+                sol.t_events[-1],
+                sol.y_events[-1].T,
+                np.zeros(len(sol.t_events[-1]), dtype=int),
+            )
         if not sol.success:
             ok = np.all(np.isfinite(sol.y), axis=0)
-            return self._to_frame(sol.t[ok], sol.y[:, ok], gc_state.SOLVER_FAILED)
+            return (
+                self._to_frame(sol.t[ok], sol.y[:, ok], gc_state.SOLVER_FAILED),
+                equator_df,
+            )
 
         t_arr, y_arr = sol.t, sol.y
         fired = [
             (ts[0], ys[0], code)
             for ts, ys, code in zip(
-                sol.t_events, sol.y_events, _EVENT_CODES, strict=True
+                sol.t_events[: len(_EVENT_CODES)],
+                sol.y_events[: len(_EVENT_CODES)],
+                _EVENT_CODES,
+                strict=True,
             )
             if len(ts) > 0
         ]
@@ -399,9 +437,13 @@ class gc_integrator:
             t_ev, y_ev, code = min(fired, key=lambda f: f[0])
             t_arr = np.append(t_arr, t_ev)
             y_arr = np.column_stack([y_arr, y_ev])
+            # no equator crossings after the stop
+            if len(equator_df) > 0:
+                keep = equator_df.time.to_numpy() <= t_ev
+                equator_df = equator_df[keep].reset_index(drop=True)
         states = np.zeros(len(t_arr), dtype=int)
         states[-1] = code
-        return self._to_frame(t_arr, y_arr, states)
+        return self._to_frame(t_arr, y_arr, states), equator_df
 
     def _to_frame(self, t: np.ndarray, y: np.ndarray, state) -> pd.DataFrame:
         """Samples in SI (y has one column per sample) -> grid-unit DataFrame."""

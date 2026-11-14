@@ -398,3 +398,32 @@ def test_gc_integrator_scale_r_matches_si():
     )
     np.testing.assert_allclose(final_grid.u_par, final_si.u_par, rtol=1e-9)
     np.testing.assert_allclose(final_grid.mu, final_si.mu, rtol=1e-9)
+
+
+def test_gc_integrator_snapshot_on_equator_crossing():
+    """
+    In a uniform B along z, the guiding center moves along z at u_par. It crosses
+    z = 0 once, at a known time, and that state is reported as a snapshot. The
+    final state does not depend on the flag.
+    """
+    q, m = -constants.e, constants.m_e
+    B_0 = 1e-8
+    fields = emfields_gradient(B_0, 0.0, 0.0)
+    gc = integrator.gc_integrator(fields, q, m)
+    z0, vz = 1.0, -3e5  # [m], [m/s]: crosses z = 0 at t = z0 / |vz|
+    gcs = guiding_center.to_guiding_center(
+        make_prts_df(np.array([0.0, 0.0, z0]), np.array([0.0, 1e5, vz])), q, m, fields
+    )
+    t_final = 1e-5
+
+    final, snaps = gc.integrate(gcs, t_final, snapshot_on_equator_crossing=True)
+    final_plain, _ = gc.integrate(gcs, t_final)
+
+    crossings = snaps  # no snapshot_interval, so only the crossings
+    assert len(crossings) == 1
+    np.testing.assert_allclose(crossings.z_gc.iloc[0], 0.0, atol=1e-9)
+    np.testing.assert_allclose(crossings.time.iloc[0], z0 / abs(vz), rtol=1e-9)
+    np.testing.assert_allclose(
+        final.drop(columns="state").to_numpy(),
+        final_plain.drop(columns="state").to_numpy(),
+    )
