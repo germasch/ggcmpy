@@ -124,8 +124,8 @@ public:
         {
           double s1 = x[2] / (x[2] - x_prev[2]);
           double s2 = 1.0 - s1;
-          snapshots.push_back(n, (t - dt) * s1 + t * s2, x_prev * s1 + x * s2,
-                              u_prev * s1 + u * s2);
+          snapshots.push_back(prts.id(n), (t - dt) * s1 + t * s2,
+                              x_prev * s1 + x * s2, u_prev * s1 + u * s2);
         }
       }
 
