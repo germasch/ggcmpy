@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 from numpy.typing import ArrayLike
 
 from ggcmpy import constants
@@ -46,7 +47,8 @@ def make_prts_df(x0: np.ndarray, v0: np.ndarray) -> pd.DataFrame:
     )
 
 
-def test_gc_integrator_matches_boris_guiding_center():
+@pytest.mark.parametrize("n_gyro", [5, 20])
+def test_gc_integrator_matches_boris_guiding_center(n_gyro):
     """
     gc_integrator agrees with the guiding centers derived from a Boris trajectory
     in a field with a gradient and an E x B drift.
@@ -63,7 +65,7 @@ def test_gc_integrator_matches_boris_guiding_center():
     v_perp = np.linalg.norm(v0[:2])
     rho = m * v_perp / (abs(q) * B_0)  # gyroradius [m]
     omega = abs(q) * B_0 / m  # gyrofrequency [rad/s]
-    t_final = 5 * 2 * np.pi / omega
+    t_final = n_gyro * 2 * np.pi / omega
 
     boris = integrator.boris_python(fields, q, m)
     _, df = boris.integrate(
@@ -89,3 +91,81 @@ def test_gc_integrator_matches_boris_guiding_center():
     # does work during the gyration, so the instantaneous values are not constant.
     assert np.all(df_gc.mu == df_gc.mu.iloc[0])
     assert np.isclose(df_gc.mu.iloc[0], df_boris_gc.mu.mean(), rtol=1e-3, atol=0.0)
+
+
+@pytest.mark.parametrize(
+    ("q", "m"),
+    [(-constants.e, constants.m_e), (constants.e, constants.m_p)],
+    ids=["electron", "proton"],
+)
+def test_gc_integrator_exb_drift(q, m):
+    """
+    With uniform B and E perpendicular to B, the guiding center drifts at
+    E x B / B^2 = (E_0 / B_0) x_hat, for either sign of charge. The parallel
+    motion is unaffected by E, and mu is conserved.
+    """
+    B_0 = 1e-8  # [T]
+    E_0 = 1e-4  # [V/m]
+    fields = emfields_gradient(B_0, 0.0, E_0)
+    gc = integrator.gc_integrator(fields, q, m)
+
+    x0 = np.zeros(3)  # [m]
+    v0 = np.array([0.0, 1e5, 2e5])  # [m/s]
+    omega = abs(q) * B_0 / m  # [rad/s], the slower species has the longer period
+    t = np.linspace(0.0, 3 * 2 * np.pi / omega, 200)
+
+    df = gc(gc.initial_state(x0, v0), t)
+
+    drift = E_0 / B_0  # [m/s]
+    slope_x = np.polyfit(df.time, df.x_gc, 1)[0]
+    assert np.isclose(slope_x, drift, rtol=1e-6, atol=0.0)
+    # no drift along y (the direction of E), and v_par is constant
+    assert np.allclose(df.y_gc, df.y_gc.iloc[0], rtol=0.0, atol=1e-6 * drift * t[-1])
+    assert np.allclose(df.v_par, df.v_par.iloc[0], rtol=1e-8, atol=0.0)
+    assert np.all(df.mu == df.mu.iloc[0])
+
+
+def test_gc_integrator_raises_outside_field():
+    """the integration fails if the guiding center leaves the region where B is defined"""
+
+    class emfields_bounded(emfields_gradient):
+        def B(self, r: ArrayLike) -> np.ndarray:
+            r = np.asarray(r, dtype=float)
+            if r[0] > 1.0:  # [m]
+                return np.full(3, np.nan)
+            return super().B(r)
+
+    B_0 = 1e-8
+    fields = emfields_bounded(B_0, 0.0, 1e-4)
+    gc = integrator.gc_integrator(fields, -constants.e, constants.m_e)
+    x0 = np.zeros(3)
+    v0 = np.array([0.0, 1e5, 2e5])
+    # the E x B drift takes the guiding center past x = 1 m within this time
+    t = np.linspace(0.0, 1e-2, 50)
+    with pytest.raises(RuntimeError, match="failed"):
+        gc(gc.initial_state(x0, v0), t)
+
+
+def test_gc_integrator_converged_in_tolerance():
+    """the result does not depend on the solver tolerance, in a field with a gradient"""
+    q = -constants.e
+    m = constants.m_e
+    B_0 = 1e-8
+    G = B_0 / 1e5
+    fields = emfields_gradient(B_0, G, 1e-4)
+    gc = integrator.gc_integrator(fields, q, m)
+
+    x0 = np.zeros(3)
+    v0 = np.array([0.0, 1e6, 3e5])
+    rho = m * np.linalg.norm(v0[:2]) / (abs(q) * B_0)
+    omega = abs(q) * B_0 / m
+    t = np.linspace(0.0, 20 * 2 * np.pi / omega, 400)
+    y0 = gc.initial_state(x0, v0)
+
+    loose = gc(y0, t, rtol=1e-6)
+    tight = gc(y0, t, rtol=1e-11)
+    err = np.abs(
+        loose[["x_gc", "y_gc", "z_gc"]].to_numpy()
+        - tight[["x_gc", "y_gc", "z_gc"]].to_numpy()
+    )
+    assert err.max() < 1e-9 * rho
