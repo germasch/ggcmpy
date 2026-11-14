@@ -233,15 +233,26 @@ class gc_integrator:
         dmu_dt = 0.0  # mu is an adiabatic invariant
         return np.concatenate([dx_gc_dt, [dv_par_dt, dmu_dt]])
 
-    def __call__(self, y0: np.ndarray, t_eval: np.ndarray) -> pd.DataFrame:
+    def __call__(
+        self, y0: np.ndarray, t_eval: np.ndarray, rtol: float = 1e-8
+    ) -> pd.DataFrame:
+        """
+        Integrate from y0 and return a DataFrame sampled at t_eval (s).
+
+        Raises RuntimeError if the solver fails or the result is not finite, e.g.
+        when the guiding center leaves the grid of an interpolated field.
+        """
         t_eval = np.asarray(t_eval, dtype=float)
         sol = scipy.integrate.solve_ivp(
             self._rhs,
             (t_eval[0], t_eval[-1]),
             np.asarray(y0, dtype=float),
             t_eval=t_eval,
-            rtol=1e-8,
+            rtol=rtol,
         )
+        if not sol.success or not np.all(np.isfinite(sol.y)):
+            msg = f"guiding-center integration failed: {sol.message}"
+            raise RuntimeError(msg)
         df = pd.DataFrame(sol.y.T, columns=["x_gc", "y_gc", "z_gc", "v_par", "mu"])
         df.insert(0, "time", sol.t)
         return df
