@@ -91,6 +91,7 @@ class boris_python(boris_base):
         m=constants.m_e,
         scale_B=1.0,
         scale_E=1.0,
+        scale_r=1.0,
     ):
         if isinstance(fields, xr.Dataset):
             fields = emfields.yee_cic_python(fields)
@@ -101,6 +102,7 @@ class boris_python(boris_base):
             m=m,
             scale_B=scale_B,
             scale_E=scale_E,
+            scale_r=scale_r,
             boris_push_cls=boris_push_python,
         )
 
