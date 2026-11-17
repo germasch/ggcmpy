@@ -130,6 +130,17 @@ def test_yee_tsc_python_matches_cxx_for_nonlinear_field(uniform):
         )
 
 
+def test_yee_tsc_cxx_returns_numpy_arrays():
+    # to_guiding_center multiplies B by a scale, which fails for a plain list
+    ip_cxx = ggcmpy.tracing.emfields.yee_tsc_cxx(
+        ggcmpy.tracing.discretize_emfields_yee(make_coords(), emfields_nonlinear())
+    )
+    point = random_points(1, extent=0.5)[0]
+    assert isinstance(ip_cxx.B(point), np.ndarray)
+    assert isinstance(ip_cxx.E(point), np.ndarray)
+    assert isinstance(ip_cxx.JB(point), np.ndarray)
+
+
 @pytest.mark.parametrize("uniform", [True, False])
 def test_yee_tsc_python_continuous_across_nodes(uniform):
     coords = make_coords(uniform)
