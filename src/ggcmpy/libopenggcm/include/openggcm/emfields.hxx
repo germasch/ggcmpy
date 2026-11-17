@@ -96,6 +96,15 @@ private:
 template <typename Container>
 cic_weights(Container &&crd) -> cic_weights<Container>;
 
+// Stencil of a 3-point TSC weight in one direction: the first node index, the
+// three weights, and their derivatives with respect to the coordinate.
+struct tsc_stencil
+{
+  std::size_t i;
+  double3 w;
+  double3 dw;
+};
+
 template <typename Container> class tsc_weights
 {
 public:
@@ -103,14 +112,25 @@ public:
 
   std::pair<std::size_t, double3> operator()(double x) const
   {
+    auto s = with_derivatives(x);
+    return {s.i, s.w};
+  }
+
+  tsc_stencil with_derivatives(double x) const
+  {
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    const tsc_stencil outside{
+        std::size_t(-1), {nan, nan, nan}, {nan, nan, nan}};
+
     auto it = std::lower_bound(crd_.data(), crd_.data() + crd_.size(), x);
     auto i = std::distance(crd_.data(), it) - 1;
     if (i < 0 || i >= crd_.size() - 1)
     {
-      return {std::size_t(-1), {NaN, NaN, NaN}};
+      return outside;
     }
     assert(crd_(i) < x && x <= crd_(i + 1));
-    double h = (x - crd_(i)) / (crd_(i + 1) - crd_(i));
+    double dx_cell = crd_(i + 1) - crd_(i);
+    double h = (x - crd_(i)) / dx_cell;
     if (h >= 0.5)
     {
       i++;
@@ -119,13 +139,15 @@ public:
 
     if (i < 1 || i >= crd_.size() - 1)
     {
-      return {std::size_t(-1), {NaN, NaN, NaN}};
+      return outside;
     }
 
     double wm = 0.5 * sqr(0.5 - h);
     double wp = 0.5 * sqr(0.5 + h);
     double w0 = 1.0 - wm - wp;
-    return {std::size_t(i - 1), {wm, w0, wp}};
+    // dh/dx = 1 / dx_cell, and d(w)/dh = (-(0.5 - h), -2h, 0.5 + h)
+    double3 dw{-(0.5 - h) / dx_cell, -2.0 * h / dx_cell, (0.5 + h) / dx_cell};
+    return {std::size_t(i - 1), {wm, w0, wp}, dw};
   }
 
 private:
@@ -229,6 +251,23 @@ public:
             interpolate(r, this->b1z_, this->x_, this->y_, this->z_nc_)};
   }
 
+  // Jacobian of B, with J(i, j) = dB_i / dx_j, in grid coordinates. Rows are
+  // NaN where a stencil leaves the grid, as for B.
+  double33 JB(double3 r) const
+  {
+    double33 J;
+    double3 g0 = gradient(r, this->b1x_, this->x_nc_, this->y_, this->z_);
+    double3 g1 = gradient(r, this->b1y_, this->x_, this->y_nc_, this->z_);
+    double3 g2 = gradient(r, this->b1z_, this->x_, this->y_, this->z_nc_);
+    for (std::size_t j = 0; j < 3; j++)
+    {
+      J(0, j) = g0[j];
+      J(1, j) = g1[j];
+      J(2, j) = g2[j];
+    }
+    return J;
+  }
+
   std::string repr() const override { return "emfields_yee_tsc()"; }
 
 private:
@@ -267,6 +306,38 @@ private:
             f(ix + 0, iy + 2, iz + 2) * wx[0] * wy[2] * wz[2] +
             f(ix + 1, iy + 2, iz + 2) * wx[1] * wy[2] * wz[2] +
             f(ix + 2, iy + 2, iz + 2) * wx[2] * wy[2] * wz[2]);
+  }
+
+  // Gradient of the interpolated field f at r, from the analytic derivatives of
+  // the TSC weights. Returns NaN if any stencil leaves the grid.
+  static double3 gradient(const double3 &r, const array3d &f, const array1d &x,
+                          const array1d &y, const array1d &z)
+  {
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    auto sx = interpolate::tsc_weights(x).with_derivatives(r(0));
+    auto sy = interpolate::tsc_weights(y).with_derivatives(r(1));
+    auto sz = interpolate::tsc_weights(z).with_derivatives(r(2));
+    const std::size_t outside = std::size_t(-1);
+    if (sx.i == outside || sy.i == outside || sz.i == outside)
+    {
+      return {nan, nan, nan};
+    }
+
+    double3 g{0.0, 0.0, 0.0};
+    for (std::size_t c = 0; c < 3; c++)
+    {
+      for (std::size_t b = 0; b < 3; b++)
+      {
+        for (std::size_t a = 0; a < 3; a++)
+        {
+          double fv = f(sx.i + a, sy.i + b, sz.i + c);
+          g[0] += fv * sx.dw[a] * sy.w[b] * sz.w[c];
+          g[1] += fv * sx.w[a] * sy.dw[b] * sz.w[c];
+          g[2] += fv * sx.w[a] * sy.w[b] * sz.dw[c];
+        }
+      }
+    }
+    return g;
   }
 };
 

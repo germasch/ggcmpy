@@ -130,6 +130,37 @@ def test_yee_tsc_python_matches_cxx_for_nonlinear_field(uniform):
         )
 
 
+@pytest.mark.parametrize("uniform", [True, False])
+def test_yee_tsc_cxx_jb_matches_python(uniform):
+    coords = make_coords(uniform)
+    emfields_yee = ggcmpy.tracing.discretize_emfields_yee(coords, emfields_nonlinear())
+
+    ip_py = ggcmpy.tracing.emfields.yee_tsc_python(emfields_yee)
+    ip_cxx = ggcmpy.tracing.emfields.yee_tsc_cxx(emfields_yee)
+    for point in random_points(20, seed=3, extent=0.5):
+        jb_cxx = np.asarray(ip_cxx.JB(point))
+        assert jb_cxx.shape == (3, 3)
+        np.testing.assert_allclose(jb_cxx, ip_py.JB(point), rtol=1e-10, atol=1e-12)
+
+
+@pytest.mark.parametrize("uniform", [True, False])
+def test_yee_tsc_cxx_jb_matches_finite_difference(uniform):
+    coords = make_coords(uniform)
+    ip_cxx = ggcmpy.tracing.emfields.yee_tsc_cxx(
+        ggcmpy.tracing.discretize_emfields_yee(coords, emfields_nonlinear())
+    )
+    h = 1e-6
+    for point in random_points(5, seed=4, extent=0.5):
+        jb_fd = np.zeros((3, 3))
+        for j in range(3):
+            dr = np.zeros(3)
+            dr[j] = h
+            B_plus = np.asarray(ip_cxx.B(point + dr))
+            B_minus = np.asarray(ip_cxx.B(point - dr))
+            jb_fd[:, j] = (B_plus - B_minus) / (2 * h)
+        np.testing.assert_allclose(ip_cxx.JB(point), jb_fd, rtol=1e-4, atol=1e-6)
+
+
 def test_yee_tsc_cxx_returns_numpy_arrays():
     # to_guiding_center multiplies B by a scale, which fails for a plain list
     ip_cxx = ggcmpy.tracing.emfields.yee_tsc_cxx(
@@ -139,6 +170,26 @@ def test_yee_tsc_cxx_returns_numpy_arrays():
     assert isinstance(ip_cxx.B(point), np.ndarray)
     assert isinstance(ip_cxx.E(point), np.ndarray)
     assert isinstance(ip_cxx.JB(point), np.ndarray)
+
+
+def test_yee_tsc_cxx_jb_exact_for_linear_field():
+    # TSC reproduces linear fields exactly, so the C++ gradient must give A_LINEAR
+    ip_cxx = ggcmpy.tracing.emfields.yee_tsc_cxx(
+        ggcmpy.tracing.discretize_emfields_yee(make_coords(), emfields_linear())
+    )
+    for point in random_points(5, extent=0.5):
+        np.testing.assert_allclose(ip_cxx.JB(point), A_LINEAR, atol=1e-7)
+
+
+def test_yee_tsc_cxx_jb_nan_outside_grid():
+    # Outside the grid, both versions return NaN, as for B and E
+    coords = make_coords()
+    emfields_yee = ggcmpy.tracing.discretize_emfields_yee(coords, emfields_nonlinear())
+    ip_py = ggcmpy.tracing.emfields.yee_tsc_python(emfields_yee)
+    ip_cxx = ggcmpy.tracing.emfields.yee_tsc_cxx(emfields_yee)
+    point = np.array([1.5, 0.0, 0.0])
+    assert np.isnan(np.asarray(ip_cxx.JB(point))).all()
+    assert np.isnan(ip_py.JB(point)).all()
 
 
 @pytest.mark.parametrize("uniform", [True, False])

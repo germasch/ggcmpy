@@ -262,7 +262,26 @@ NB_MODULE(_openggcm, m)
       .def(nb::init<array3d, array3d, array3d, array3d, array3d, array3d,
                     array1d, array1d, array1d, array1d, array1d, array1d>(),
            "e1x"_a, "e1y"_a, "e1z"_a, "b1x"_a, "b1y"_a, "b1z"_a, "x"_a, "y"_a,
-           "z"_a, "x_nc"_a, "y_nc"_a, "z_nc"_a);
+           "z"_a, "x_nc"_a, "y_nc"_a, "z_nc"_a)
+      .def(
+          "JB",
+          [](const emfields_yee_tsc<array1d, array3d> &self, double3 r)
+          {
+            double33 J = self.JB(r);
+            auto *data = new double[9];
+            for (std::size_t i = 0; i < 3; i++)
+            {
+              for (std::size_t j = 0; j < 3; j++)
+              {
+                data[3 * i + j] = J(i, j);
+              }
+            }
+            nb::capsule owner(data, [](void *p) noexcept
+                              { delete[] static_cast<double *>(p); });
+            return nb::ndarray<nb::numpy, double, nb::ndim<2>>(data, {3, 3},
+                                                               owner);
+          },
+          "r"_a, "Jacobian of B, JB[i, j] = dB_i / dx_j, in grid coordinates");
 
   // ==================================================================
   // tracing submodule
