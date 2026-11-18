@@ -7,13 +7,14 @@ sequence of field snapshots, with the Boris integrator.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import xarray as xr
 
-from ggcmpy import constants
+from ggcmpy import _openggcm, constants  # type: ignore[attr-defined]
 from ggcmpy.tracing import emfields, guiding_center, integrator
 
 
@@ -45,22 +46,36 @@ class TraceSimulation:
         scale_B: float = 1e-9,
         scale_E: float = 1e-3,
         scale_r: float = constants.radius_earth,
+        interpolator: Callable[[xr.Dataset], emfields.emfields] = emfields.yee_cic_cxx,
     ):
+        """
+        Args:
+            interpolator: builds the field interpolator from a prepared frame, e.g.
+                emfields.yee_tsc_cxx or emfields.yee_tsc_python. The same field object
+                is used for Boris and for the guiding centers. C++ interpolators use
+                the C++ Boris pusher, Python interpolators the Python one.
+        """
         self.ds = ds
         self.q = q
         self.m = m
         self.scale_B = scale_B
         self.scale_E = scale_E
         self.scale_r = scale_r
+        self.interpolator = interpolator
         self.set_frame(0)
 
     def set_frame(self, frame: int) -> None:
         """Make frame the current field snapshot."""
         self.frame = frame
-        self.fields = emfields.yee_cic_cxx(
+        self.fields = self.interpolator(
             emfields.prepare_yee_dataset(self.ds.isel(time=frame))
         )
-        self.boris = integrator.boris_cxx(
+        pusher = (
+            integrator.boris_cxx
+            if isinstance(self.fields, _openggcm.emfields)
+            else integrator.boris_python
+        )
+        self.boris = pusher(
             self.fields,
             q=self.q,
             m=self.m,

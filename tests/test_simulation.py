@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
+
 import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
 
 from ggcmpy import constants
-from ggcmpy.tracing import TraceSimulation
+from ggcmpy.tracing import TraceSimulation, emfields, integrator
 
 R_E = constants.radius_earth
 N = 9
@@ -83,3 +86,37 @@ def test_frame_switch_uses_the_next_field(sim):
     sim.trace_one_frame(make_prts(), frame=1, t_final=1.5)
     assert sim.frame == 1
     assert sim.fields is not None
+
+
+@pytest.mark.parametrize(
+    ("interpolator", "pusher"),
+    [
+        (emfields.yee_tsc_cxx, integrator.boris_cxx),
+        (emfields.yee_tsc_python, integrator.boris_python),
+    ],
+)
+def test_interpolator_is_used_for_fields_and_pusher(interpolator, pusher):
+    """the given interpolator is used for the fields, and its type picks the pusher"""
+    sim = TraceSimulation(
+        make_dataset(), -constants.e, constants.m_e, interpolator=interpolator
+    )
+    assert isinstance(sim.fields, interpolator)
+    assert isinstance(sim.boris, pusher)
+
+
+def test_tsc_cxx_and_python_give_the_same_trace():
+    """the same interpolation in C++ and Python gives the same particle end state"""
+
+    def trace_with(interpolator: Callable[[xr.Dataset], Any]) -> np.ndarray:
+        sim = TraceSimulation(
+            make_dataset(), -constants.e, constants.m_e, interpolator=interpolator
+        )
+        prts0, _, _ = sim.trace_one_frame(make_prts(), frame=0, t_final=0.05)
+        return prts0[["x", "y", "z", "ux", "uy", "uz"]].to_numpy()
+
+    np.testing.assert_allclose(
+        trace_with(emfields.yee_tsc_cxx),
+        trace_with(emfields.yee_tsc_python),
+        rtol=1e-6,
+        atol=1e-12,
+    )
