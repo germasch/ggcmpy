@@ -232,7 +232,7 @@ class gc_integrator:
             np.sqrt(1.0 + (u_par**2 + 2.0 * mu * B_mag / self.m) / constants.c**2)
         )
 
-    def _rhs(self, t: float, y: np.ndarray) -> np.ndarray:  # noqa: ARG002
+    def _rhs(self, t: float, y: np.ndarray) -> np.ndarray:  # noqa: ARG002 pylint: disable=unused-argument
         x_gc = y[0:3]
         if not self.field_valid(x_gc):
             # keep the solver away from NaN; the field event ends the integration
@@ -390,7 +390,7 @@ class gc_integrator:
             event.direction = -1  # type: ignore[attr-defined]
             return event
 
-        def z_event(t: float, y: np.ndarray) -> float:  # noqa: ARG001
+        def z_event(t: float, y: np.ndarray) -> float:  # noqa: ARG001 pylint: disable=unused-argument
             return float(y[2])
 
         z_event.terminal = False  # type: ignore[attr-defined]
