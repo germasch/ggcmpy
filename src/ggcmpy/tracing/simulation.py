@@ -43,8 +43,8 @@ class TraceSimulation:
         ds: xr.Dataset,
         q: float = constants.e,
         m: float = constants.m_e,
-        scale_B: float = 1e-9,
-        scale_E: float = 1e-3,
+        scale_B: float = 1e-9,  # pylint: disable=invalid-name
+        scale_E: float = 1e-3,  # pylint: disable=invalid-name
         scale_r: float = constants.radius_earth,
         interpolator: Callable[[xr.Dataset], emfields.emfields] = emfields.yee_cic_cxx,
     ):
@@ -58,8 +58,8 @@ class TraceSimulation:
         self.ds = ds
         self.q = q
         self.m = m
-        self.scale_B = scale_B
-        self.scale_E = scale_E
+        self.scale_B = scale_B  # pylint: disable=invalid-name
+        self.scale_E = scale_E  # pylint: disable=invalid-name
         self.scale_r = scale_r
         self.interpolator = interpolator
         self.set_frame(0)
