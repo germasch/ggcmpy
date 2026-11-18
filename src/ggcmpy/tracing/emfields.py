@@ -100,6 +100,23 @@ class dipole_python:
     def E(self, r: ArrayLike):  # noqa: ARG002 pylint: disable=unused-argument
         return np.array([0.0, 0.0, 0.0])
 
+    def JB(self, r: ArrayLike) -> np.ndarray:
+        """Analytic Jacobian of B, with JB[i, j] = dB_i / dx_j."""
+        r = np.asarray(r, dtype=float)
+        m = np.asarray(self.m, dtype=float)
+        rn = np.linalg.norm(r)
+        mr = np.dot(m, r)
+        k = scipy.constants.mu_0 / (4 * np.pi)
+        return np.asarray(
+            k
+            * (
+                3 * np.outer(r, m) / rn**5
+                + 3 * np.outer(m, r) / rn**5
+                + 3 * mr / rn**5 * np.eye(3)
+                - 15 * mr / rn**7 * np.outer(r, r)
+            )
+        )
+
 
 class dipole_cxx(_openggcm.emfields_dipole):  # type: ignore[misc]
     """

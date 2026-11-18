@@ -56,6 +56,26 @@ public:
            (3.0 * dot(m_, rhat) * rhat - m_) / std::pow(rnorm, 3);
   }
 
+  // Analytic Jacobian of B, with J(i, j) = dB_i / dx_j
+  double33 JB(double3 r) const
+  {
+    double rnorm = norm(r);
+    double rn5 = std::pow(rnorm, 5), rn7 = std::pow(rnorm, 7);
+    double mr = dot(m_, r);
+    double k = constants::mu0 / (4.0 * constants::pi);
+    double33 J;
+    for (std::size_t i = 0; i < 3; i++)
+    {
+      for (std::size_t j = 0; j < 3; j++)
+      {
+        J(i, j) = k * (3.0 * r[i] * m_[j] / rn5 + 3.0 * m_[i] * r[j] / rn5 +
+                       (i == j ? 3.0 * mr / rn5 : 0.0) -
+                       15.0 * mr * r[i] * r[j] / rn7);
+      }
+    }
+    return J;
+  }
+
   std::string repr() const override
   {
     return "emfields_dipole(m=[" + std::to_string(m_[0]) + ", " +

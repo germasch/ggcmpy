@@ -192,6 +192,23 @@ private:
 };
 } // namespace test
 
+// Copy a 3x3 Jacobian into a new numpy array that owns its data
+static nb::ndarray<nb::numpy, double, nb::ndim<2>>
+jb_to_numpy(const double33 &J)
+{
+  auto *data = new double[9];
+  for (std::size_t i = 0; i < 3; i++)
+  {
+    for (std::size_t j = 0; j < 3; j++)
+    {
+      data[3 * i + j] = J(i, j);
+    }
+  }
+  nb::capsule owner(data, [](void *p) noexcept
+                    { delete[] static_cast<double *>(p); });
+  return nb::ndarray<nb::numpy, double, nb::ndim<2>>(data, {3, 3}, owner);
+}
+
 NB_MODULE(_openggcm, m)
 {
   m.def("xt_fixed_from_python",
@@ -243,7 +260,11 @@ NB_MODULE(_openggcm, m)
            "B_0"_a = double3{0.0, 0.0, 0.0});
 
   nb::class_<emfields_dipole, emfields>(m, "emfields_dipole")
-      .def(nb::init<double3>(), "m"_a);
+      .def(nb::init<double3>(), "m"_a)
+      .def(
+          "JB", [](const emfields_dipole &self, double3 r)
+          { return jb_to_numpy(self.JB(r)); }, "r"_a,
+          "Jacobian of B, JB[i, j] = dB_i / dx_j");
 
   using array1d = nb::ndarray<const double, nb::ndim<1>, nb::any_contig>;
   using array3d = nb::ndarray<const double, nb::ndim<3>, nb::any_contig>;
@@ -264,24 +285,9 @@ NB_MODULE(_openggcm, m)
            "e1x"_a, "e1y"_a, "e1z"_a, "b1x"_a, "b1y"_a, "b1z"_a, "x"_a, "y"_a,
            "z"_a, "x_nc"_a, "y_nc"_a, "z_nc"_a)
       .def(
-          "JB",
-          [](const emfields_yee_tsc<array1d, array3d> &self, double3 r)
-          {
-            double33 J = self.JB(r);
-            auto *data = new double[9];
-            for (std::size_t i = 0; i < 3; i++)
-            {
-              for (std::size_t j = 0; j < 3; j++)
-              {
-                data[3 * i + j] = J(i, j);
-              }
-            }
-            nb::capsule owner(data, [](void *p) noexcept
-                              { delete[] static_cast<double *>(p); });
-            return nb::ndarray<nb::numpy, double, nb::ndim<2>>(data, {3, 3},
-                                                               owner);
-          },
-          "r"_a, "Jacobian of B, JB[i, j] = dB_i / dx_j, in grid coordinates");
+          "JB", [](const emfields_yee_tsc<array1d, array3d> &self, double3 r)
+          { return jb_to_numpy(self.JB(r)); }, "r"_a,
+          "Jacobian of B, JB[i, j] = dB_i / dx_j, in grid coordinates");
 
   // ==================================================================
   // tracing submodule

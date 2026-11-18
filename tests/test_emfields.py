@@ -79,6 +79,43 @@ def test_emfields_dipole(emfields_dipole):
 
 
 @pytest.mark.parametrize(
+    "emfields_dipole",
+    [
+        ggcmpy.tracing.emfields.dipole_python,
+        ggcmpy.tracing.emfields.dipole_cxx,
+    ],
+)
+def test_emfields_dipole_jb_matches_finite_difference(emfields_dipole):
+    emfields = emfields_dipole(m=m_E)
+    rng = np.random.default_rng(0)
+    h = 1e-3 * R_E
+    for r in rng.uniform(-4, 4, size=(10, 3)) * R_E:
+        jb_fd = np.zeros((3, 3))
+        for j in range(3):
+            dr = np.zeros(3)
+            dr[j] = h
+            jb_fd[:, j] = (
+                np.asarray(emfields.B(r + dr)) - np.asarray(emfields.B(r - dr))
+            ) / (2 * h)
+        jb = np.asarray(emfields.JB(r))
+        assert jb.shape == (3, 3)
+        np.testing.assert_allclose(
+            jb, jb_fd, rtol=1e-5, atol=1e-5 * np.abs(jb_fd).max()
+        )
+
+
+def test_emfields_dipole_jb_cxx_matches_python():
+    py = ggcmpy.tracing.emfields.dipole_python(m=m_E)
+    cxx = ggcmpy.tracing.emfields.dipole_cxx(m=m_E)
+    r = np.array([3.0 * R_E, -2.0 * R_E, 1.5 * R_E])
+    # C++ uses mu0 = 4 pi 1e-7, scipy the CODATA value: they differ by 1.3e-10
+    jb_py = py.JB(r)
+    np.testing.assert_allclose(
+        np.asarray(cxx.JB(r)), jb_py, rtol=0, atol=1e-9 * np.abs(jb_py).max()
+    )
+
+
+@pytest.mark.parametrize(
     "interpolator",
     [
         ggcmpy.tracing.emfields.interpolator_python,
