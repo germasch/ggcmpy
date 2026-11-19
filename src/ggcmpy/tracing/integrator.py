@@ -6,6 +6,7 @@ Test Particle Integrators
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import ClassVar, Protocol
 
 import numpy as np
@@ -18,7 +19,7 @@ from ggcmpy import (
 )
 from ggcmpy.tracing import emfields
 from ggcmpy.tracing.boris_push import boris_push_cxx, boris_push_python
-from ggcmpy.tracing.common import state
+from ggcmpy.tracing.common import Event, state
 
 # pylint: disable=C0103
 
@@ -264,9 +265,14 @@ class gc_integrator:
         rtol: float = 1e-8,
         eps_max: float = 0.1,
         snapshot_on_equator_crossing: bool = False,
+        events: Sequence[Event] = (),
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """
         Integrate guiding centers from their current state to t_final (s).
+
+        events are event(t, r) -> state, with r in grid units (x_gc / scale_r), as for
+        the Boris pusher. A guiding center stops at the first event that is not VALID,
+        with that state. The built-in FIELD_INVALID and GCA_VIOLATED stops apply as well.
 
         gcs_df has columns id, time, x_gc, y_gc, z_gc, u_par, mu, as returned by
         guiding_center.to_guiding_center, in grid units. Returns (final_df,
@@ -297,7 +303,13 @@ class gc_integrator:
             else:
                 t_eval = np.append(np.arange(t0, t_final, snapshot_interval), t_final)
             df, equator = self._integrate_one(
-                y0, t_eval, rtol, dt_max, eps_max, snapshot_on_equator_crossing
+                y0,
+                t_eval,
+                rtol,
+                dt_max,
+                eps_max,
+                snapshot_on_equator_crossing,
+                events,
             )
             df.insert(0, "id", row.id)
             finals.append(df.iloc[[-1]])
@@ -356,6 +368,7 @@ class gc_integrator:
         max_step: float | None,
         eps_max: float,
         equator: bool,
+        events: Sequence[Event] = (),
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """
         Integrate one particle in SI units, stopping at its first event. Returns the
@@ -368,6 +381,10 @@ class gc_integrator:
         if any(v < 0 for v in start.values()):
             code = next(k for k, v in start.items() if v < 0)
             return self._to_frame(t_eval[:1], y0[:, None], code), no_equator
+        for ev in events:
+            ev_code = ev(t0, y0[0:3] / self._scale_r)
+            if ev_code != state.VALID:
+                return self._to_frame(t_eval[:1], y0[:, None], ev_code), no_equator
 
         def make_event(code: state):
             def event(t: float, y: np.ndarray) -> float:
@@ -383,9 +400,28 @@ class gc_integrator:
         z_event.terminal = False  # type: ignore[attr-defined]
         z_event.direction = 0  # type: ignore[attr-defined]
 
-        events = [make_event(c) for c in _EVENT_CODES]
+        # the code of each user event's latest non-VALID evaluation: a user event
+        # stops the integration only after it has returned a non-VALID code
+        invalid_codes: list[state] = [state.VALID] * len(events)
+
+        def user_event(k: int, ev: Event):
+            # +1 while the event is VALID, -1 once it is not, so the solver locates
+            # the switch; the code is recorded in invalid_codes[k]
+            def margin(t: float, y: np.ndarray) -> float:
+                code = ev(t, y[0:3] / self._scale_r)
+                if code == state.VALID:
+                    return 1.0
+                invalid_codes[k] = state(code)
+                return -1.0
+
+            margin.terminal = True  # type: ignore[attr-defined]
+            margin.direction = -1  # type: ignore[attr-defined]
+            return margin
+
+        solve_events = [make_event(c) for c in _EVENT_CODES]
+        solve_events += [user_event(k, ev) for k, ev in enumerate(events)]
         if equator:
-            events.append(z_event)
+            solve_events.append(z_event)
         sol = scipy.integrate.solve_ivp(
             self._rhs,
             (t0, t_final),
@@ -393,7 +429,7 @@ class gc_integrator:
             t_eval=t_eval,
             rtol=rtol,
             max_step=np.inf if max_step is None else max_step,
-            events=events,
+            events=solve_events,
         )
         equator_df = no_equator
         if equator and len(sol.t_events[-1]) > 0:
@@ -410,16 +446,21 @@ class gc_integrator:
             )
 
         t_arr, y_arr = sol.t, sol.y
+        n_builtin = len(_EVENT_CODES)
         fired = [
             (ts[0], ys[0], code)
             for ts, ys, code in zip(
-                sol.t_events[: len(_EVENT_CODES)],
-                sol.y_events[: len(_EVENT_CODES)],
+                sol.t_events[:n_builtin],
+                sol.y_events[:n_builtin],
                 _EVENT_CODES,
                 strict=True,
             )
             if len(ts) > 0
         ]
+        for k in range(len(events)):
+            ts, ys = sol.t_events[n_builtin + k], sol.y_events[n_builtin + k]
+            if len(ts) > 0:
+                fired.append((ts[0], ys[0], invalid_codes[k]))
         code = state.VALID
         if fired:
             # solve_ivp leaves the event point out of sol.t, so append it

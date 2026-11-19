@@ -7,6 +7,10 @@ from numpy.typing import ArrayLike
 
 from ggcmpy import constants
 from ggcmpy.tracing import guiding_center, integrator, state
+from ggcmpy.tracing.events import (
+    box_event_cxx,
+    box_event_python,
+)
 
 R_E = constants.radius_earth
 
@@ -426,3 +430,38 @@ def test_gc_integrator_snapshot_on_equator_crossing():
         final.drop(columns="state").to_numpy(),
         final_plain.drop(columns="state").to_numpy(),
     )
+
+
+@pytest.mark.parametrize("box_cls", [box_event_python, box_event_cxx])
+def test_gc_integrator_box_event_stops_at_crossing(box_cls):
+    """a user event stops the guiding center where it leaves the box, with its state"""
+    fields = emfields_gradient(1e-8, 0.0, 1e-4)
+    q, m = -constants.e, constants.m_e
+    gcs = guiding_center.to_guiding_center(
+        make_prts_df(np.zeros(3), np.array([0.0, 1e5, 2e5])), q, m, fields
+    )
+    # the guiding center starts near x = -57 m and drifts in +x, so the box's upper
+    # bound at x = -10 m is crossed at about 5 ms. z is left open: the parallel motion
+    # along B would reach any finite z bound first.
+    box = box_cls(np.array([-100.0, -100.0, -1.0e9]), np.array([-10.0, 100.0, 1.0e9]))
+    gc = integrator.gc_integrator(fields, q, m)
+    final, _ = gc.integrate(gcs, 1e-2, events=[box])
+
+    assert final.state.iloc[0] == state.OUT_OF_BOUNDS
+    np.testing.assert_allclose(final.x_gc.iloc[0], -10.0, rtol=1e-6)
+
+
+def test_gc_integrator_unreached_event_does_not_stop():
+    """an event that is never reached leaves the guiding center VALID"""
+    fields = emfields_gradient(1e-8, 0.0, 1e-4)
+    q, m = -constants.e, constants.m_e
+    gcs = guiding_center.to_guiding_center(
+        make_prts_df(np.zeros(3), np.array([0.0, 1e5, 2e5])), q, m, fields
+    )
+    box = box_event_python(
+        np.array([-100.0, -100.0, -100.0]), np.array([100.0, 100.0, 100.0])
+    )
+    gc = integrator.gc_integrator(fields, q, m)
+    final, _ = gc.integrate(gcs, 1e-4, events=[box])
+
+    assert final.state.iloc[0] == state.VALID
