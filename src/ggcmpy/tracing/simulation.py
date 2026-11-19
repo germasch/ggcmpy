@@ -22,6 +22,9 @@ from ggcmpy.tracing.integrator import emfields_jb
 # columns a guiding-center state carries from one frame to the next
 GC_STATE_COLUMNS = ["id", "time", "x_gc", "y_gc", "z_gc", "u_par", "mu"]
 
+# frames whose fields are kept: the two ends of the current interval
+_FRAMES_CACHED = 2
+
 
 class TraceSimulation:
     """
@@ -55,6 +58,7 @@ class TraceSimulation:
         scale_E: float = 1e-3,  # pylint: disable=invalid-name
         scale_r: float = constants.radius_earth,
         interpolator: Callable[[xr.Dataset], emfields_jb] = emfields.yee_tsc_cxx,
+        interpolate_in_time: bool = False,
     ):
         """
         Args:
@@ -62,6 +66,10 @@ class TraceSimulation:
                 emfields.yee_tsc_cxx or emfields.yee_tsc_python. The same field object
                 is used for Boris and for the guiding centers. C++ interpolators use
                 the C++ Boris pusher, Python interpolators the Python one.
+            interpolate_in_time: if True, the field of interval [t_n, t_{n+1}] is
+                linear in time between frames n and n+1; the last frame has no next
+                frame, so it cannot be set (with a single frame, construction fails).
+                If False, each frame's field is constant over its interval.
         """
         self.ds = ds
         self.q = q
@@ -70,14 +78,46 @@ class TraceSimulation:
         self.scale_E = scale_E  # pylint: disable=invalid-name
         self.scale_r = scale_r
         self.interpolator = interpolator
+        self.interpolate_in_time = interpolate_in_time
+        # frame times in seconds from the start of the simulation
+        ds_time = ds.time.to_numpy()
+        self._times = (ds_time - ds_time[0]) / np.timedelta64(1, "s")
+        # field objects of the last two frames, so that the next interval reuses one
+        self._cache: dict[int, emfields_jb] = {}
         self.set_frame(0)
 
+    def _frame_fields(self, frame: int) -> emfields_jb:
+        """The field of one frame, built once and kept while it is among the last two."""
+        if frame not in self._cache:
+            self._cache[frame] = self.interpolator(
+                emfields.prepare_yee_dataset(self.ds.isel(time=frame))
+            )
+            while len(self._cache) > _FRAMES_CACHED:
+                del self._cache[next(iter(self._cache))]
+        return self._cache[frame]
+
     def set_frame(self, frame: int) -> None:
-        """Make frame the current field snapshot."""
+        """Make the field of frame's interval the current field."""
         self.frame = frame
-        self.fields = self.interpolator(
-            emfields.prepare_yee_dataset(self.ds.isel(time=frame))
-        )
+        if self.interpolate_in_time:
+            if frame + 1 >= self.ds.sizes["time"]:
+                msg = (
+                    f"interpolate_in_time needs a next frame; frame {frame} is the last"
+                )
+                raise ValueError(msg)
+            f1 = self._frame_fields(frame)
+            f2 = self._frame_fields(frame + 1)
+            linear = (
+                emfields.linear_in_time_cxx
+                if isinstance(f1, _openggcm.emfields)
+                else emfields.linear_in_time_python
+            )
+            fields: emfields_jb = linear(
+                f1, f2, float(self._times[frame]), float(self._times[frame + 1])
+            )
+        else:
+            fields = self._frame_fields(frame)
+        self.fields = fields
         pusher = (
             integrator.boris_cxx
             if isinstance(self.fields, _openggcm.emfields)
@@ -117,9 +157,7 @@ class TraceSimulation:
         """
         self.set_frame(frame)
         if t_final is None:
-            t_final = (self.ds.time[frame + 1] - self.ds.time[0]) / np.timedelta64(
-                1, "s"
-            )
+            t_final = float(self._times[frame + 1])
         if "x_gc" in prts0.columns:
             return self.gca.integrate(prts0, t_final, **kwargs)
         if {"x", "y", "z", "ux", "uy", "uz"} <= set(prts0.columns):
@@ -164,8 +202,10 @@ class TraceSimulation:
 
     def to_gc(self, prts: pd.DataFrame) -> pd.DataFrame:
         """
-        Convert particles to guiding centers, using the fields of the current frame
-        (set by the last trace_one_frame or set_frame).
+        Convert particles to guiding centers, using the fields of the current interval
+        (set by the last trace_one_frame or set_frame). Convert each frame's snapshots
+        right after tracing that frame: with interpolate_in_time, the fields are only
+        right for times inside the current interval.
         """
         return guiding_center.to_guiding_center(
             prts,

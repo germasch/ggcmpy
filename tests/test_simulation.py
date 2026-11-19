@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
@@ -17,8 +17,15 @@ N = 9
 FIELD_NAMES = ["bx1", "by1", "bz1", "eflx", "efly", "eflz"]
 
 
-def make_dataset(bz_grid: float = 10.0) -> xr.Dataset:
-    """Two frames of a uniform field along z (bz_grid in units of scale_B = 1e-9 T)."""
+def make_dataset(
+    bz_grid: float | Sequence[float] = 10.0,
+    ex_grid: Sequence[float] | None = None,
+) -> xr.Dataset:
+    """
+    Three frames at 0, 1, 2 s of a uniform field along z. bz_grid (in units of
+    scale_B = 1e-9 T) and ex_grid (in units of scale_E = 1e-3 V/m) are one value
+    for all frames, or one per frame.
+    """
     x = y = z = np.linspace(-2.0, 2.0, N)  # [R_E]
     times = np.array(
         ["2000-01-01T00:00:00", "2000-01-01T00:00:01", "2000-01-01T00:00:02"],
@@ -26,7 +33,14 @@ def make_dataset(bz_grid: float = 10.0) -> xr.Dataset:
     )
     shape = (len(times), N, N, N)  # (time, z, y, x)
     data = {name: np.zeros(shape) for name in FIELD_NAMES}
-    data["bz1"][...] = bz_grid
+    n_frames = len(times)
+    data["bz1"][...] = np.broadcast_to(np.asarray(bz_grid, float), (n_frames,))[
+        :, None, None, None
+    ]
+    if ex_grid is not None:
+        data["eflx"][...] = np.broadcast_to(np.asarray(ex_grid, float), (n_frames,))[
+            :, None, None, None
+        ]
     return xr.Dataset(
         {name: (("time", "z", "y", "x"), arr) for name, arr in data.items()},
         coords={"x": x, "y": y, "z": z, "time": times},
@@ -216,3 +230,112 @@ def test_trace_frames_must_be_consecutive(sim):
     """skipping a frame would trace over the wrong time span"""
     with pytest.raises(ValueError, match="consecutive"):
         sim.trace(make_prts(), frames=[0, 2])
+
+
+def make_particle_at_rest() -> pd.DataFrame:
+    return pd.DataFrame(
+        [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]],
+        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz"],
+    )
+
+
+def test_interpolate_in_time_is_off_by_default():
+    sim = TraceSimulation(make_dataset(), -constants.e, constants.m_e)
+    sim.set_frame(2)  # the last frame: fine when not interpolating
+    assert not isinstance(sim.fields, emfields.linear_in_time_cxx)
+
+
+@pytest.mark.parametrize(
+    ("interpolator", "fields_cls", "pusher"),
+    [
+        (emfields.yee_tsc_cxx, emfields.linear_in_time_cxx, integrator.boris_cxx),
+        (
+            emfields.yee_tsc_python,
+            emfields.linear_in_time_python,
+            integrator.boris_python,
+        ),
+    ],
+)
+def test_interpolated_fields_and_pusher_types(interpolator, fields_cls, pusher):
+    sim = TraceSimulation(
+        make_dataset(),
+        -constants.e,
+        constants.m_e,
+        interpolator=interpolator,
+        interpolate_in_time=True,
+    )
+    assert isinstance(sim.fields, fields_cls)
+    assert isinstance(sim.boris, pusher)
+
+
+def test_interpolated_field_values():
+    """the field of an interval is linear between its two frames"""
+    sim = TraceSimulation(
+        make_dataset(bz_grid=[10.0, 20.0, 40.0]),
+        -constants.e,
+        constants.m_e,
+        interpolate_in_time=True,
+    )
+    p = np.array([0.1, 0.2, 0.3])
+    sim.set_frame(0)
+    assert sim.fields.B(0.0, p)[2] == pytest.approx(10.0)
+    assert sim.fields.B(0.5, p)[2] == pytest.approx(15.0)
+    assert sim.fields.B(1.0, p)[2] == pytest.approx(20.0)
+    sim.set_frame(1)
+    assert sim.fields.B(1.5, p)[2] == pytest.approx(30.0)
+
+
+def test_last_frame_cannot_be_set_when_interpolating():
+    sim = TraceSimulation(
+        make_dataset(), -constants.e, constants.m_e, interpolate_in_time=True
+    )
+    with pytest.raises(ValueError, match="next frame"):
+        sim.set_frame(2)
+
+
+def test_interpolated_boris_in_a_linearly_ramped_field():
+    """
+    E(t) = E0 t (E0 = 1e-3 V/m, one frame per second with eflx = 0, 1, 2 in units of
+    scale_E): u(2) = (q/m) E0 * 2 / c with interpolation, and half of that without,
+    where the field stays at the frame's value over each interval.
+    """
+    q, m = -constants.e, constants.m_e
+    # E0 = 1e-6 V/m, so the particle stays inside the grid (about 2 R_E) over 2 s
+    E0 = 1.0e-6
+    # bz ~ 0 so that no gyration matters over 2 s
+    ds = make_dataset(bz_grid=1.0e-12, ex_grid=[0.0, 1.0e-3, 2.0e-3])
+    expected = (q / m) * E0 * 2.0 / constants.c
+
+    sim = TraceSimulation(ds, q, m, interpolate_in_time=True)
+    final, _ = sim.trace(make_particle_at_rest(), dt_max=0.01)
+    assert final.time.iloc[0] == pytest.approx(2.0, abs=0.01)
+    assert final.ux.iloc[0] == pytest.approx(expected, rel=1e-5)
+
+    sim = TraceSimulation(ds, q, m)
+    final, _ = sim.trace(make_particle_at_rest(), dt_max=0.01)
+    assert final.ux.iloc[0] == pytest.approx(expected / 2.0, rel=1e-5)
+
+
+def test_interpolated_gc_drift_in_a_linearly_ramped_field():
+    """
+    E x B drift with E(t) = E0 t and B0 along z: y_gc(T) = -E0 T^2 / (2 B0), T = 2 s.
+    """
+    E_slope, B0 = 1.0e-3, 1.0e-7
+    ds = make_dataset(bz_grid=100.0, ex_grid=[0.0, 1.0, 2.0])  # 100 * 1e-9 T = B0
+    # positions are in units of R_E (the TraceSimulation default scale_r)
+    sim = TraceSimulation(
+        ds,
+        -constants.e,
+        constants.m_e,
+        interpolator=emfields.yee_tsc_cxx,
+        interpolate_in_time=True,
+    )
+    seed = pd.DataFrame(
+        [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]],
+        columns=["id", "time", "x_gc", "y_gc", "z_gc", "u_par", "mu"],
+    )
+    final, _ = sim.trace(seed)
+    expected_m = -E_slope * 2.0**2 / (2.0 * B0)
+    assert final.y_gc.iloc[0] == pytest.approx(
+        expected_m / constants.radius_earth, rel=1e-3
+    )
