@@ -16,6 +16,7 @@ import xarray as xr
 
 from ggcmpy import _openggcm, constants  # type: ignore[attr-defined]
 from ggcmpy.tracing import emfields, guiding_center, integrator
+from ggcmpy.tracing.integrator import emfields_jb
 
 
 class TraceSimulation:
@@ -31,11 +32,11 @@ class TraceSimulation:
 
     Methods:
         trace_one_frame(prts0, frame, t_final=None, **kwargs):
-            Traces particles through one frame, to t_final (default: the time of the
-            next frame). Keyword arguments go to boris_cxx.integrate unchanged, e.g.
-            snapshot_interval_steps, snapshot_on_equator_crossing or max_steps; the
-            integrator's own defaults apply to the rest. Returns (final_state,
-            snapshots) as particle DataFrames.
+            Traces particles (Boris) or guiding centers (GCA, if prts0 has x_gc)
+            through one frame, to t_final (default: the time of the next frame).
+            Keyword arguments go to the integrator unchanged, e.g.
+            snapshot_interval_steps or snapshot_on_equator_crossing for Boris. Returns
+            (final_state, snapshots) in the integrator's own format.
 
         to_gc(prts):
             Converts particles to guiding centers, with the fields of the current frame.
@@ -49,7 +50,7 @@ class TraceSimulation:
         scale_B: float = 1e-9,  # pylint: disable=invalid-name
         scale_E: float = 1e-3,  # pylint: disable=invalid-name
         scale_r: float = constants.radius_earth,
-        interpolator: Callable[[xr.Dataset], emfields.emfields] = emfields.yee_cic_cxx,
+        interpolator: Callable[[xr.Dataset], emfields_jb] = emfields.yee_tsc_cxx,
     ):
         """
         Args:
@@ -86,6 +87,14 @@ class TraceSimulation:
             scale_E=self.scale_E,
             scale_r=self.scale_r,
         )
+        self.gca = integrator.gc_integrator(
+            self.fields,
+            q=self.q,
+            m=self.m,
+            scale_B=self.scale_B,
+            scale_E=self.scale_E,
+            scale_r=self.scale_r,
+        )
 
     def trace_one_frame(
         self,
@@ -95,15 +104,24 @@ class TraceSimulation:
         **kwargs: Any,
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """
-        Trace particles through one frame. Times are from the start of the
-        simulation, so t_final defaults to the time of the next frame.
+        Trace particles or guiding centers through one frame. Times are from the
+        start of the simulation, so t_final defaults to the time of the next frame.
+
+        The integrator follows the seed: guiding centers (with an x_gc column) go to
+        the guiding-center integrator, particles to Boris. Keyword arguments go to
+        the integrator unchanged.
         """
         self.set_frame(frame)
         if t_final is None:
             t_final = (self.ds.time[frame + 1] - self.ds.time[0]) / np.timedelta64(
                 1, "s"
             )
-        return self.boris.integrate(prts0, t_final=t_final, **kwargs)
+        if "x_gc" in prts0.columns:
+            return self.gca.integrate(prts0, t_final, **kwargs)
+        if {"x", "y", "z", "ux", "uy", "uz"} <= set(prts0.columns):
+            return self.boris.integrate(prts0, t_final=t_final, **kwargs)
+        msg = "seed must be particles (x, y, z, ux, uy, uz) or guiding centers (x_gc, ...)"
+        raise ValueError(msg)
 
     def to_gc(self, prts: pd.DataFrame) -> pd.DataFrame:
         """

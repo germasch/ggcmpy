@@ -80,6 +80,43 @@ def test_to_gc_converts_snapshots_with_the_current_frame(sim):
     pd.testing.assert_frame_equal(gcs, expected)
 
 
+def test_guiding_center_seed_uses_the_gc_integrator():
+    """a seed with x_gc is traced by the guiding-center integrator, to the next frame"""
+    # the guiding-center integrator needs the field Jacobian JB, which the TSC interpolators give
+    sim = TraceSimulation(
+        make_dataset(),
+        -constants.e,
+        constants.m_e,
+        interpolator=emfields.yee_tsc_cxx,
+    )
+    gcs = sim.to_gc(make_prts())
+    final, snaps = sim.trace_one_frame(gcs, frame=0, snapshot_on_equator_crossing=True)
+
+    assert {"x_gc", "y_gc", "z_gc", "u_par", "mu", "state"} <= set(final.columns)
+    assert final.time.iloc[0] == pytest.approx(1.0)
+    assert len(snaps) >= 1
+
+    direct = integrator.gc_integrator(
+        sim.fields,
+        sim.q,
+        sim.m,
+        scale_B=sim.scale_B,
+        scale_E=sim.scale_E,
+        scale_r=sim.scale_r,
+    )
+    expected_final, expected_snaps = direct.integrate(
+        gcs, 1.0, snapshot_on_equator_crossing=True
+    )
+    pd.testing.assert_frame_equal(final, expected_final)
+    pd.testing.assert_frame_equal(snaps, expected_snaps)
+
+
+def test_unknown_seed_columns_raise(sim):
+    """a seed that is neither particles nor guiding centers is an error"""
+    with pytest.raises(ValueError, match="seed must be particles"):
+        sim.trace_one_frame(pd.DataFrame({"a": [1.0]}), frame=0)
+
+
 def test_trace_one_frame_integrator_defaults_record_no_snapshots(sim):
     """without options, the integrator's defaults apply: no snapshots"""
     _, snaps = sim.trace_one_frame(make_prts(), frame=0)
