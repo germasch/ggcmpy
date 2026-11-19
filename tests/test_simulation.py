@@ -10,6 +10,7 @@ import xarray as xr
 
 from ggcmpy import constants
 from ggcmpy.tracing import TraceSimulation, emfields, guiding_center, integrator
+from ggcmpy.tracing.simulation import GC_STATE_COLUMNS
 
 R_E = constants.radius_earth
 N = 9
@@ -175,3 +176,43 @@ def test_tsc_cxx_and_python_give_the_same_trace():
         rtol=1e-6,
         atol=1e-12,
     )
+
+
+def test_trace_chains_frames_for_particles(sim):
+    """trace runs all frames, each from the final state of the one before"""
+    final, snaps = sim.trace(make_prts(), snapshot_on_equator_crossing=True)
+
+    # the dataset has three frames, so the trace runs from 0 s to 2 s
+    assert 2.0 <= final.time.iloc[0] < 2.001
+
+    f0, s0 = sim.trace_one_frame(
+        make_prts(), frame=0, snapshot_on_equator_crossing=True
+    )
+    f1, s1 = sim.trace_one_frame(f0, frame=1, snapshot_on_equator_crossing=True)
+    pd.testing.assert_frame_equal(final, f1)
+    pd.testing.assert_frame_equal(snaps, pd.concat([s0, s1], ignore_index=True))
+
+
+def test_trace_chains_frames_for_guiding_centers(sim):
+    """the guiding-center state is carried between frames in GC_STATE_COLUMNS"""
+    gcs = sim.to_gc(make_prts())
+    final, snaps = sim.trace(gcs, snapshot_on_equator_crossing=True, rtol=1e-6)
+
+    assert final.time.iloc[0] == pytest.approx(2.0)
+    assert list(final.columns) == GC_STATE_COLUMNS
+    assert "x_gc" in snaps.columns
+
+    f0, s0 = sim.trace_one_frame(
+        gcs, frame=0, snapshot_on_equator_crossing=True, rtol=1e-6
+    )
+    f1, s1 = sim.trace_one_frame(
+        f0[GC_STATE_COLUMNS], frame=1, snapshot_on_equator_crossing=True, rtol=1e-6
+    )
+    pd.testing.assert_frame_equal(final, f1[GC_STATE_COLUMNS])
+    pd.testing.assert_frame_equal(snaps, pd.concat([s0, s1], ignore_index=True))
+
+
+def test_trace_frames_must_be_consecutive(sim):
+    """skipping a frame would trace over the wrong time span"""
+    with pytest.raises(ValueError, match="consecutive"):
+        sim.trace(make_prts(), frames=[0, 2])

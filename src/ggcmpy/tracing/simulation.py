@@ -7,7 +7,8 @@ sequence of field snapshots, with the Boris integrator.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import itertools
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
@@ -17,6 +18,9 @@ import xarray as xr
 from ggcmpy import _openggcm, constants  # type: ignore[attr-defined]
 from ggcmpy.tracing import emfields, guiding_center, integrator
 from ggcmpy.tracing.integrator import emfields_jb
+
+# columns a guiding-center state carries from one frame to the next
+GC_STATE_COLUMNS = ["id", "time", "x_gc", "y_gc", "z_gc", "u_par", "mu"]
 
 
 class TraceSimulation:
@@ -122,6 +126,41 @@ class TraceSimulation:
             return self.boris.integrate(prts0, t_final=t_final, **kwargs)
         msg = "seed must be particles (x, y, z, ux, uy, uz) or guiding centers (x_gc, ...)"
         raise ValueError(msg)
+
+    def trace(
+        self,
+        prts0: pd.DataFrame,
+        frames: Sequence[int] | None = None,
+        **kwargs: Any,
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """
+        Trace particles or guiding centers through consecutive frames, chaining the
+        final state of each frame into the next.
+
+        Args:
+            prts0: the seed, as for trace_one_frame.
+            frames: consecutive frame indices (default: all frames but the last, which
+                has no next frame to trace to).
+            kwargs: passed to each trace_one_frame call.
+
+        Returns (final_state, snapshots) of all frames, snapshots concatenated. A
+        guiding-center state is reduced to GC_STATE_COLUMNS between frames.
+        """
+        if frames is None:
+            frames = range(self.ds.sizes["time"] - 1)
+        frames = list(frames)
+        if not frames or any(b != a + 1 for a, b in itertools.pairwise(frames)):
+            msg = "frames must be non-empty and consecutive"
+            raise ValueError(msg)
+
+        state = prts0
+        snapshots = []
+        for frame in frames:
+            state, snaps = self.trace_one_frame(state, frame=frame, **kwargs)
+            if "x_gc" in state.columns:
+                state = state[GC_STATE_COLUMNS]
+            snapshots.append(snaps)
+        return state, pd.concat(snapshots, ignore_index=True)
 
     def to_gc(self, prts: pd.DataFrame) -> pd.DataFrame:
         """
