@@ -175,3 +175,23 @@ def test_boris_cxx_second_event_fires():
     )
 
     assert out.loc[0, "state"] == state.INSIDE_RADIUS
+
+
+def test_boris_cxx_keeps_fields_alive():
+    import gc
+
+    from ggcmpy import constants
+    from ggcmpy.tracing import emfields
+    from ggcmpy.tracing.boris_push import boris_push_cxx
+
+    # The pusher must hold on to the field, so dropping the only other reference is safe.
+    pusher = boris_push_cxx(
+        emfields.uniform_cxx(B_0=np.array([0.0, 0.0, 1.0e-6])),
+        constants.e,
+        constants.m_e,
+    )
+    gc.collect()
+    prts_df = _one_particle([0.0, 0.0, 0.0], [0.5, 0.0, 0.0])
+    out, _ = pusher.push(prts_df, t_final=1e-9, max_steps=10, dt_max=1e-12)
+
+    assert np.all(np.isfinite(out[["x", "y", "z"]].to_numpy()))

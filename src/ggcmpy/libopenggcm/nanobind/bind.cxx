@@ -356,9 +356,11 @@ NB_MODULE(_openggcm, m)
   // ------------------------------------------------------------------
   // boris
   nb::class_<boris>(tracing, "boris")
+      // boris keeps a reference to emfields, so the Python object must outlive
+      // it
       .def(nb::init<const emfields &, double, double, double, double, double>(),
            "emfields"_a, "q"_a, "m"_a, "scale_B"_a = 1.0, "scale_E"_a = 1.0,
-           "scale_r"_a = 1.0)
+           "scale_r"_a = 1.0, nb::keep_alive<1, 2>())
       .def("__repr__", &boris::repr)
       .def(
           "push",
