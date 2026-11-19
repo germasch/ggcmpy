@@ -42,3 +42,19 @@ def test_particles_cxx_state_roundtrip():
     )
     prts = particles_cxx_from_pandas(prts_df)
     assert prts_df.equals(particles_cxx_to_pandas(prts))
+
+
+def test_particles_cxx_length_mismatch():
+    import numpy as np
+    import pytest
+
+    from ggcmpy import _openggcm  # type: ignore[attr-defined]
+
+    with pytest.raises(ValueError, match="one entry per particle"):
+        _openggcm.tracing.particles(
+            np.zeros(3, dtype=np.uint64),  # id: 3 entries, t has 2
+            np.zeros(2),
+            np.zeros((2, 3)),
+            np.zeros((2, 3)),
+            np.zeros(2, dtype=np.int32),
+        )

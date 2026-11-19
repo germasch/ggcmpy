@@ -35,10 +35,11 @@ public:
             const xt::xexpression<E_STATE> &state)
   {
     const std::size_t n = t.derived_cast().shape(0);
-    if (state.derived_cast().shape(0) != n)
+    if (id.derived_cast().shape(0) != n || r.derived_cast().shape(0) != n ||
+        u.derived_cast().shape(0) != n || state.derived_cast().shape(0) != n)
     {
       throw std::invalid_argument(
-          "particles: state must have one entry per particle");
+          "particles: id, t, r, u, and state must have one entry per particle");
     }
     id_.reserve(n);
     t_.reserve(n);
