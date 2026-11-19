@@ -44,3 +44,65 @@ def test_boris_python_stops_at_nan_field():
     assert out["time"].to_numpy(dtype=float)[0] < 1e6
     assert out["x"].to_numpy(dtype=float)[0] <= 1.0
     assert out["state"].to_numpy()[0] == state.FIELD_INVALID
+
+
+class uniform_fields:
+    """Uniform B along z, no E, valid everywhere."""
+
+    def B(self, r):  # noqa: ARG002 pylint: disable=unused-argument
+        return np.array([0.0, 0.0, 1.0e-6])
+
+    def E(self, r):  # noqa: ARG002 pylint: disable=unused-argument
+        return np.zeros(3)
+
+
+def _one_particle(x: list[float], u: list[float]) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "time": [0.0],
+            "x": [x[0]],
+            "y": [x[1]],
+            "z": [x[2]],
+            "ux": [u[0]],
+            "uy": [u[1]],
+            "uz": [u[2]],
+            "id": [0],
+        }
+    )
+
+
+def test_boris_python_box_event_stops_at_start():
+    from ggcmpy.tracing.common import box_event
+
+    pusher = boris_push_python(uniform_fields())
+    # The first step moves the particle far outside the box, so it stops at its start.
+    prts_df = _one_particle([0.0, 0.0, 0.0], [0.5, 0.0, 0.0])
+    out, _ = pusher.push(
+        prts_df,
+        t_final=1e6,
+        max_steps=1000,
+        dt_max=1e-3,
+        events=[box_event([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0])],
+    )
+
+    assert out.loc[0, "state"] == state.OUT_OF_BOUNDS
+    assert out.loc[0, "x"] == 0.0
+    assert out.loc[0, "time"] == 0.0
+
+
+def test_boris_python_radius_event_stops_inside_radius():
+    from ggcmpy.tracing.common import radius_event
+
+    pusher = boris_push_python(uniform_fields())
+    # Starts inside the radius, so the event fires before the first step.
+    prts_df = _one_particle([1.0, 0.0, 0.0], [0.5, 0.0, 0.0])
+    out, _ = pusher.push(
+        prts_df,
+        t_final=1e6,
+        max_steps=1000,
+        dt_max=1e-3,
+        events=[radius_event(2.0)],
+    )
+
+    assert out.loc[0, "state"] == state.INSIDE_RADIUS
+    assert out.loc[0, "x"] == 1.0
