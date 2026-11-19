@@ -1,8 +1,8 @@
 """
-state.py
+states.py
 
-State codes of test particles, shared by the Boris pushers and the guiding-center
-integrator. The C++ state_type (planned) uses the same values.
+State codes of test particles, shared by the Boris and guiding-center integrators.
+The C++ state_type uses the same values.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 from enum import IntEnum
 
 
-class gc_state(IntEnum):
+class state(IntEnum):
     """State of a particle after integration."""
 
     VALID = 0  # GCA holds, the particle is within the field data

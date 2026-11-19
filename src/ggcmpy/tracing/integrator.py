@@ -18,7 +18,7 @@ from ggcmpy import (
 )
 from ggcmpy.tracing import emfields
 from ggcmpy.tracing.boris_push import boris_push_cxx, boris_push_python
-from ggcmpy.tracing.state import gc_state
+from ggcmpy.tracing.common import state
 
 # pylint: disable=C0103
 
@@ -150,7 +150,7 @@ class emfields_jb(Protocol):
     def JB(self, r: np.ndarray) -> np.ndarray: ...
 
 
-_EVENT_CODES = (gc_state.FIELD_INVALID, gc_state.GCA_VIOLATED)
+_EVENT_CODES = (state.FIELD_INVALID, state.GCA_VIOLATED)
 
 
 class gc_integrator:
@@ -270,7 +270,7 @@ class gc_integrator:
 
         gcs_df has columns id, time, x_gc, y_gc, z_gc, u_par, mu, as returned by
         guiding_center.to_guiding_center, in grid units. Returns (final_df,
-        snapshots_df) in the same units, with a state column (gc_state). Each
+        snapshots_df) in the same units, with a state column (state). Each
         particle stops at its first event: invalid field data, or a GCA violation
         (|E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max). Its last row is the
         state at that event, with the code of that event. final_df has one row per
@@ -324,14 +324,12 @@ class gc_integrator:
         )
         return final_df, snapshots_df
 
-    def _margins(
-        self, t: float, y: np.ndarray, eps_max: float
-    ) -> dict[gc_state, float]:
+    def _margins(self, t: float, y: np.ndarray, eps_max: float) -> dict[state, float]:
         """Margins for each condition: positive means valid, negative means violated."""
         x = y[0:3]
         if not self.field_valid(x):
             # leaving the field is reported by FIELD_INVALID alone
-            return {gc_state.FIELD_INVALID: -1.0, gc_state.GCA_VIOLATED: 1.0}
+            return {state.FIELD_INVALID: -1.0, state.GCA_VIOLATED: 1.0}
         B = self.B(x)
         B_mag = float(np.linalg.norm(B))
         b_unit = B / B_mag
@@ -342,8 +340,8 @@ class gc_integrator:
         eps = rho * np.linalg.norm(grad_B) / B_mag
         dxdt = self._rhs(t, y)[0:3]
         return {
-            gc_state.FIELD_INVALID: 1.0,
-            gc_state.GCA_VIOLATED: min(
+            state.FIELD_INVALID: 1.0,
+            state.GCA_VIOLATED: min(
                 constants.c * B_mag - np.linalg.norm(E_perp),
                 constants.c - np.linalg.norm(dxdt),
                 eps_max - eps,
@@ -371,7 +369,7 @@ class gc_integrator:
             code = next(k for k, v in start.items() if v < 0)
             return self._to_frame(t_eval[:1], y0[:, None], code), no_equator
 
-        def make_event(code: gc_state):
+        def make_event(code: state):
             def event(t: float, y: np.ndarray) -> float:
                 return self._margins(t, y, eps_max)[code]
 
@@ -407,7 +405,7 @@ class gc_integrator:
         if not sol.success:
             ok = np.all(np.isfinite(sol.y), axis=0)
             return (
-                self._to_frame(sol.t[ok], sol.y[:, ok], gc_state.SOLVER_FAILED),
+                self._to_frame(sol.t[ok], sol.y[:, ok], state.SOLVER_FAILED),
                 equator_df,
             )
 
@@ -422,7 +420,7 @@ class gc_integrator:
             )
             if len(ts) > 0
         ]
-        code = gc_state.VALID
+        code = state.VALID
         if fired:
             # solve_ivp leaves the event point out of sol.t, so append it
             t_ev, y_ev, code = min(fired, key=lambda f: f[0])
@@ -436,12 +434,12 @@ class gc_integrator:
         states[-1] = code
         return self._to_frame(t_arr, y_arr, states), equator_df
 
-    def _to_frame(self, t: np.ndarray, y: np.ndarray, state) -> pd.DataFrame:
+    def _to_frame(self, t: np.ndarray, y: np.ndarray, codes) -> pd.DataFrame:
         """Samples in SI (y has one column per sample) -> grid-unit DataFrame."""
         y = y.T.copy()
         y[:, 0:3] /= self._scale_r
         y[:, 3] /= constants.c
         df = pd.DataFrame(y, columns=self._columns)
         df.insert(0, "time", np.asarray(t, dtype=float))
-        df["state"] = np.broadcast_to(np.asarray(state, dtype=int), (len(df),))
+        df["state"] = np.broadcast_to(np.asarray(codes, dtype=int), (len(df),))
         return df

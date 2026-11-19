@@ -6,8 +6,7 @@ import pytest
 from numpy.typing import ArrayLike
 
 from ggcmpy import constants
-from ggcmpy.tracing import guiding_center, integrator
-from ggcmpy.tracing.state import gc_state
+from ggcmpy.tracing import guiding_center, integrator, state
 
 R_E = constants.radius_earth
 
@@ -186,7 +185,7 @@ def test_gc_integrator_stops_at_field_boundary():
     # the E x B drift takes the guiding center past x = 1 m within this time
     final, _ = gc.integrate(gcs, 1e-2)
 
-    assert final.state.iloc[0] == gc_state.FIELD_INVALID
+    assert final.state.iloc[0] == state.FIELD_INVALID
     assert final.time.iloc[0] < 1e-2
     np.testing.assert_allclose(final.x_gc.iloc[0], 1.0, rtol=1e-6)
 
@@ -272,7 +271,7 @@ def test_gc_integrator_stops_at_start_if_gca_violated():
     gc = integrator.gc_integrator(fields, q, m)
     final, _ = gc.integrate(gcs, 1e-6)
 
-    assert final.state.iloc[0] == gc_state.GCA_VIOLATED
+    assert final.state.iloc[0] == state.GCA_VIOLATED
     assert final.time.iloc[0] == 0.0
 
 
@@ -286,9 +285,9 @@ def test_gc_integrator_eps_criterion_stops_at_start():
     )
     gc = integrator.gc_integrator(fields, q, m)
     final, _ = gc.integrate(gcs, 1e-3, eps_max=1e-4)
-    assert final.state.iloc[0] == gc_state.GCA_VIOLATED
+    assert final.state.iloc[0] == state.GCA_VIOLATED
     final_ok, _ = gc.integrate(gcs, 1e-3)
-    assert final_ok.state.iloc[0] == gc_state.VALID
+    assert final_ok.state.iloc[0] == state.VALID
 
 
 def test_gc_integrator_particles_are_independent_and_keep_id():
