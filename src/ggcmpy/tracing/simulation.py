@@ -15,7 +15,7 @@ import pandas as pd
 import xarray as xr
 
 from ggcmpy import _openggcm, constants  # type: ignore[attr-defined]
-from ggcmpy.tracing import emfields, guiding_center, integrator
+from ggcmpy.tracing import emfields, integrator
 
 
 class TraceSimulation:
@@ -34,8 +34,9 @@ class TraceSimulation:
             Traces particles through one frame, to t_final (default: the time of the
             next frame). Keyword arguments go to boris_cxx.integrate unchanged, e.g.
             snapshot_interval_steps, snapshot_on_equator_crossing or max_steps; the
-            integrator's own defaults apply to the rest. Returns (prts0, snapshots,
-            guiding centers of the snapshots).
+            integrator's own defaults apply to the rest. Returns (final_state,
+            snapshots) as particle DataFrames; convert with
+            guiding_center.to_guiding_center if needed.
     """
 
     def __init__(
@@ -90,7 +91,7 @@ class TraceSimulation:
         frame: int,
         t_final: float | None = None,
         **kwargs: Any,
-    ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """
         Trace particles through one frame. Times are from the start of the
         simulation, so t_final defaults to the time of the next frame.
@@ -100,14 +101,4 @@ class TraceSimulation:
             t_final = (self.ds.time[frame + 1] - self.ds.time[0]) / np.timedelta64(
                 1, "s"
             )
-        prts0, prts = self.boris.integrate(prts0, t_final=t_final, **kwargs)
-        prts_gc = guiding_center.to_guiding_center(
-            prts,
-            self.q,
-            self.m,
-            self.fields,
-            scale_B=self.scale_B,
-            scale_E=self.scale_E,
-            scale_r=self.scale_r,
-        )
-        return prts0, prts, prts_gc
+        return self.boris.integrate(prts0, t_final=t_final, **kwargs)

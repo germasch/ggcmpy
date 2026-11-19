@@ -9,7 +9,7 @@ import pytest
 import xarray as xr
 
 from ggcmpy import constants
-from ggcmpy.tracing import TraceSimulation, emfields, integrator
+from ggcmpy.tracing import TraceSimulation, emfields, guiding_center, integrator
 
 R_E = constants.radius_earth
 N = 9
@@ -50,7 +50,7 @@ def sim() -> TraceSimulation:
 
 def test_trace_one_frame_passes_options_and_traces_to_next_frame(sim):
     """snapshots on the equator are only recorded when asked for, and the particle is traced to the next frame"""
-    prts0, snaps, gcs = sim.trace_one_frame(
+    prts0, snaps = sim.trace_one_frame(
         make_prts(), frame=0, snapshot_on_equator_crossing=True
     )
 
@@ -59,18 +59,34 @@ def test_trace_one_frame_passes_options_and_traces_to_next_frame(sim):
     assert np.allclose(snaps.z, 0.0, atol=1e-9)
     # Boris steps are whole steps, so the particle ends within one step past 1 s
     assert 1.0 <= prts0.time.iloc[0] < 1.001
+
+
+def test_trace_one_frame_snapshots_convert_to_guiding_centers(sim):
+    """the caller converts the particle snapshots to guiding centers"""
+    _, snaps = sim.trace_one_frame(
+        make_prts(), frame=0, snapshot_on_equator_crossing=True
+    )
+    gcs = guiding_center.to_guiding_center(
+        snaps,
+        sim.q,
+        sim.m,
+        sim.fields,
+        scale_B=sim.scale_B,
+        scale_E=sim.scale_E,
+        scale_r=sim.scale_r,
+    )
     assert {"x_gc", "y_gc", "z_gc", "u_par", "mu"} <= set(gcs.columns)
 
 
 def test_trace_one_frame_integrator_defaults_record_no_snapshots(sim):
     """without options, the integrator's defaults apply: no snapshots"""
-    _, snaps, _ = sim.trace_one_frame(make_prts(), frame=0)
+    _, snaps = sim.trace_one_frame(make_prts(), frame=0)
     assert len(snaps) == 0
 
 
 def test_trace_one_frame_options_are_passed_through(sim):
     """keyword arguments override the defaults and reach the integrator"""
-    _, snaps, _ = sim.trace_one_frame(
+    _, snaps = sim.trace_one_frame(
         make_prts(),
         frame=0,
         snapshot_interval_steps=100,
@@ -111,7 +127,7 @@ def test_tsc_cxx_and_python_give_the_same_trace():
         sim = TraceSimulation(
             make_dataset(), -constants.e, constants.m_e, interpolator=interpolator
         )
-        prts0, _, _ = sim.trace_one_frame(make_prts(), frame=0, t_final=0.05)
+        prts0, _ = sim.trace_one_frame(make_prts(), frame=0, t_final=0.05)
         return prts0[["x", "y", "z", "ux", "uy", "uz"]].to_numpy()
 
     np.testing.assert_allclose(
