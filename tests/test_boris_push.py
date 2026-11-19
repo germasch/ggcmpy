@@ -58,10 +58,10 @@ def test_boris_python_stops_at_nan_field():
 class uniform_fields:
     """Uniform B along z, no E, valid everywhere."""
 
-    def B(self, _t, r):  # noqa: ARG002 pylint: disable=unused-argument
+    def B(self, _t, _r):
         return np.array([0.0, 0.0, 1.0e-6])
 
-    def E(self, _t, r):  # noqa: ARG002 pylint: disable=unused-argument
+    def E(self, _t, _r):
         return np.zeros(3)
 
 

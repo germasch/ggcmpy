@@ -47,10 +47,10 @@ class uniform_python:
         self.B_0 = np.asarray(B_0) if B_0 is not None else np.array([0.0, 0.0, 0.0])
         self.E_0 = np.asarray(E_0) if E_0 is not None else np.array([0.0, 0.0, 0.0])
 
-    def B(self, t: float, r: ArrayLike) -> np.ndarray:  # noqa: ARG002 pylint: disable=unused-argument
+    def B(self, _t: float, _r: ArrayLike) -> np.ndarray:
         return self.B_0
 
-    def E(self, t: float, r: ArrayLike) -> np.ndarray:  # noqa: ARG002 pylint: disable=unused-argument
+    def E(self, _t: float, _r: ArrayLike) -> np.ndarray:
         return self.E_0
 
 
@@ -87,7 +87,7 @@ class dipole_python:
     def __init__(self, m: ArrayLike):
         self.m = m
 
-    def B(self, t: float, r: ArrayLike):  # noqa: ARG002
+    def B(self, _t: float, r: ArrayLike):
         r = np.asarray(r)
         rhat = r / np.linalg.norm(r)
         return (
@@ -97,10 +97,10 @@ class dipole_python:
             / np.linalg.norm(r) ** 3
         )
 
-    def E(self, t: float, r: ArrayLike):  # noqa: ARG002 pylint: disable=unused-argument
+    def E(self, _t: float, _r: ArrayLike):
         return np.array([0.0, 0.0, 0.0])
 
-    def JB(self, t: float, r: ArrayLike) -> np.ndarray:  # noqa: ARG002
+    def JB(self, _t: float, r: ArrayLike) -> np.ndarray:
         """Analytic Jacobian of B, with JB[i, j] = dB_i / dx_j."""
         r = np.asarray(r, dtype=float)
         m = np.asarray(self.m, dtype=float)
@@ -139,12 +139,12 @@ class interpolator_python:
         assert {"bx", "by", "bz", "ex", "ey", "ez"} <= ds.data_vars.keys()
         self._ds = ds
 
-    def B(self, t: float, point: np.ndarray) -> np.ndarray:  # noqa: ARG002
+    def B(self, _t: float, point: np.ndarray) -> np.ndarray:
         return np.array(
             [self._interpolate(self._ds[fld], point) for fld in ["bx", "by", "bz"]]
         )
 
-    def E(self, t: float, point: np.ndarray) -> np.ndarray:  # noqa: ARG002
+    def E(self, _t: float, point: np.ndarray) -> np.ndarray:
         return np.array(
             [self._interpolate(self._ds[fld], point) for fld in ["ex", "ey", "ez"]]
         )
@@ -163,12 +163,12 @@ class yee_cic_python:
         assert {"bx1", "by1", "bz1", "eflx", "efly", "eflz"} <= ds.data_vars.keys()
         self._ds = ds
 
-    def B(self, t: float, point: np.ndarray) -> np.ndarray:  # noqa: ARG002
+    def B(self, _t: float, point: np.ndarray) -> np.ndarray:
         return np.array(
             [self._interpolate(self._ds[fld], point) for fld in ["bx1", "by1", "bz1"]]
         )
 
-    def E(self, t: float, point: np.ndarray) -> np.ndarray:  # noqa: ARG002
+    def E(self, _t: float, point: np.ndarray) -> np.ndarray:
         return np.array(
             [
                 self._interpolate(self._ds[fld], point)
@@ -340,7 +340,7 @@ class yee_tsc_python:
             "z_nc": self._tsc_weights(z, self.z_nc),
         }
 
-    def B(self, t: float, R: ArrayLike) -> np.ndarray:  # noqa: ARG002
+    def B(self, _t: float, R: ArrayLike) -> np.ndarray:
         ip = self._get_ip(np.asarray(R, dtype=float))
         Bx, _ = self._interpolate_field_and_grad(
             self.bx1, (ip["x_nc"], ip["y"], ip["z"])
@@ -353,7 +353,7 @@ class yee_tsc_python:
         )
         return np.array([Bx, By, Bz])
 
-    def E(self, t: float, R: ArrayLike) -> np.ndarray:  # noqa: ARG002
+    def E(self, _t: float, R: ArrayLike) -> np.ndarray:
         # E is staggered differently from B, see prepare_yee_dataset
         ip = self._get_ip(np.asarray(R, dtype=float))
         Ex, _ = self._interpolate_field_and_grad(
@@ -367,7 +367,7 @@ class yee_tsc_python:
         )
         return np.array([Ex, Ey, Ez])
 
-    def JB(self, t: float, R: ArrayLike) -> np.ndarray:  # noqa: ARG002
+    def JB(self, _t: float, R: ArrayLike) -> np.ndarray:
         """Jacobian of B, with ``JB[i, j] = dB_i / dx_j``."""
         ip = self._get_ip(np.asarray(R, dtype=float))
         _, dBx = self._interpolate_field_and_grad(

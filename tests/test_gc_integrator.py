@@ -37,10 +37,10 @@ class emfields_gradient:
             [-self.Gz * r[0], 0.0, self.B_0 + self.G * r[0] + self.Gz * r[2]]
         )
 
-    def E(self, _t, r: ArrayLike) -> np.ndarray:  # noqa: ARG002
+    def E(self, _t, _r: ArrayLike) -> np.ndarray:
         return np.array([0.0, self.E_0, 0.0])
 
-    def JB(self, _t, r: ArrayLike) -> np.ndarray:  # noqa: ARG002
+    def JB(self, _t, _r: ArrayLike) -> np.ndarray:
         JB = np.zeros((3, 3))
         JB[0, 0] = -self.Gz
         JB[2, 0] = self.G
@@ -264,7 +264,7 @@ def test_gc_integrator_stops_at_start_if_gca_violated():
     """a particle that violates the GCA at its starting position stops at once"""
 
     class emfields_strong_E(emfields_gradient):
-        def E(self, _t, r: ArrayLike) -> np.ndarray:  # noqa: ARG002
+        def E(self, _t, _r: ArrayLike) -> np.ndarray:
             return np.array([0.0, 2 * constants.c * self.B_0, 0.0])
 
     fields = emfields_strong_E(1e-8, 0.0, 0.0)

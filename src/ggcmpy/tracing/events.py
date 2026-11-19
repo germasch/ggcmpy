@@ -27,7 +27,7 @@ class box_event_python:
         self.lower = np.asarray(lower, dtype=float)
         self.upper = np.asarray(upper, dtype=float)
 
-    def __call__(self, t: float, r: ArrayLike) -> int:  # noqa: ARG002 pylint: disable=unused-argument
+    def __call__(self, _t: float, r: ArrayLike) -> int:
         r = np.asarray(r, dtype=float)
         inside = bool(np.all(self.lower <= r) and np.all(r <= self.upper))
         return int(state.VALID if inside else state.OUT_OF_BOUNDS)
@@ -41,7 +41,7 @@ class radius_event_python:
     def __init__(self, radius: float):
         self.radius = float(radius)
 
-    def __call__(self, t: float, r: ArrayLike) -> int:  # noqa: ARG002 pylint: disable=unused-argument
+    def __call__(self, _t: float, r: ArrayLike) -> int:
         r = np.asarray(r, dtype=float)
         return int(
             state.VALID if np.linalg.norm(r) >= self.radius else state.INSIDE_RADIUS

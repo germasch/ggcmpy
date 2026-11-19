@@ -399,7 +399,7 @@ class gc_integrator:
             event.direction = -1  # type: ignore[attr-defined]
             return event
 
-        def z_event(t: float, y: np.ndarray) -> float:  # noqa: ARG001 pylint: disable=unused-argument
+        def z_event(_t: float, y: np.ndarray) -> float:
             return float(y[2])
 
         z_event.terminal = False  # type: ignore[attr-defined]
