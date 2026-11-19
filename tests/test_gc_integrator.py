@@ -7,7 +7,7 @@ from numpy.typing import ArrayLike
 
 from ggcmpy import constants
 from ggcmpy.tracing import guiding_center, integrator
-from ggcmpy.tracing.integrator import gc_state
+from ggcmpy.tracing.state import gc_state
 
 R_E = constants.radius_earth
 

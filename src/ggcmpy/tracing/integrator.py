@@ -6,7 +6,6 @@ Test Particle Integrators
 
 from __future__ import annotations
 
-from enum import IntEnum
 from typing import ClassVar, Protocol
 
 import numpy as np
@@ -19,6 +18,7 @@ from ggcmpy import (
 )
 from ggcmpy.tracing import emfields
 from ggcmpy.tracing.boris_push import boris_push_cxx, boris_push_python
+from ggcmpy.tracing.state import gc_state
 
 # pylint: disable=C0103
 
@@ -148,17 +148,6 @@ class emfields_jb(Protocol):
     def E(self, r: np.ndarray) -> np.ndarray: ...
 
     def JB(self, r: np.ndarray) -> np.ndarray: ...
-
-
-class gc_state(IntEnum):
-    """State of a guiding-center particle after integration."""
-
-    VALID = 0  # GCA holds, the particle is within the field data
-    FIELD_INVALID = (
-        1  # B, E or JB is not finite: left the domain, or inside the inner sphere
-    )
-    GCA_VIOLATED = 2  # |E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max
-    SOLVER_FAILED = 3  # the ODE solver failed
 
 
 _EVENT_CODES = (gc_state.FIELD_INVALID, gc_state.GCA_VIOLATED)
