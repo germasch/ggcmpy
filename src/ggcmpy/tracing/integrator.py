@@ -156,8 +156,11 @@ _EVENT_CODES = (state.FIELD_INVALID, state.GCA_VIOLATED)
 
 class gc_integrator:
     """
-    Integrate guiding-center trajectories, with relativistic corrections, for static
-    fields. Works on guiding-center states, like boris_* works on particles.
+    Integrate guiding-center trajectories, with relativistic corrections. The fields
+    are evaluated at the time of each step, so they may depend on time (e.g. through
+    emfields_linear_in_time), but the equations omit the time derivatives of the
+    fields, so the result is only accurate for slow changes. Works on guiding-center
+    states, like boris_* works on particles.
 
     Typical use, with the guiding-center state obtained from a particle:
 
