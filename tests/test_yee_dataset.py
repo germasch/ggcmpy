@@ -52,5 +52,5 @@ def test_prepare_yee_dataset_works_with_interpolator():
 
     fields = emfields.yee_cic_python(out)
     point = np.array([0.5, 0.5, 0.5])
-    assert np.all(np.isfinite(fields.B(point)))
-    assert np.all(np.isfinite(fields.E(point)))
+    assert np.all(np.isfinite(fields.B(0.0, point)))
+    assert np.all(np.isfinite(fields.E(0.0, point)))

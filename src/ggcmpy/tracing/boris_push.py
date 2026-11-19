@@ -115,7 +115,7 @@ class boris_push_python:
                 u_prev = prts_df.loc[n, ["ux", "uy", "uz"]].to_numpy(dtype=float).copy()
                 t_prev = prts_df["time"].to_numpy(dtype=float)[n]
 
-                B = self._scale_B * self._fields.B(x_prev)
+                B = self._scale_B * self._fields.B(t_prev, x_prev)
                 gamma = np.sqrt(1 + np.linalg.norm(u_prev) ** 2)
                 om_c = 2.0 * np.abs(qprime) * np.linalg.norm(B) / gamma
                 dt = dt_max_gyro * 2.0 * np.pi / om_c
@@ -126,8 +126,9 @@ class boris_push_python:
                 # finite. Fields are NaN outside the grid, which would otherwise
                 # turn the time into NaN and the loop would never end.
                 x_half = self.push_x(x_prev, u_prev, 0.5 * dt)
-                B = self._scale_B * self._fields.B(x_half)
-                E = self._scale_E * self._fields.E(x_half)
+                t_half = t_prev + 0.5 * dt  # the fields at the half-pushed position
+                B = self._scale_B * self._fields.B(t_half, x_half)
+                E = self._scale_E * self._fields.E(t_half, x_half)
                 u_new = self.push_u(u_prev, E, B, qprime * dt)
                 x_new = self.push_x(x_half, u_new, 0.5 * dt)
                 if not (np.all(np.isfinite(x_new)) and np.all(np.isfinite(u_new))):

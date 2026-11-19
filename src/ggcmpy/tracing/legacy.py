@@ -40,12 +40,12 @@ class FieldInterpolator_f2py:
             ds.bx, ds.by, ds.bz, ds.ex, ds.ey, ds.ez, ds.x, ds.y, ds.z
         )
 
-    def B(self, point: np.ndarray) -> np.ndarray:
+    def B(self, t: float, point: np.ndarray) -> np.ndarray:  # noqa: ARG002
         return np.array(
             [_jrrle.particle_tracing_f2py.interpolate(*point, d) for d in range(3)]
         )
 
-    def E(self, point: np.ndarray) -> np.ndarray:
+    def E(self, t: float, point: np.ndarray) -> np.ndarray:  # noqa: ARG002
         return np.array(
             [_jrrle.particle_tracing_f2py.interpolate(*point, d + 3) for d in range(3)]
         )
@@ -84,12 +84,12 @@ class FieldInterpolatorYee_f2py:
             ds.z_nc,
         )
 
-    def B(self, point: np.ndarray) -> np.ndarray:
+    def B(self, t: float, point: np.ndarray) -> np.ndarray:  # noqa: ARG002
         return np.array(
             [_jrrle.particle_tracing_f2py.interpolate_yee(*point, d) for d in range(3)]
         )
 
-    def E(self, point: np.ndarray) -> np.ndarray:
+    def E(self, t: float, point: np.ndarray) -> np.ndarray:  # noqa: ARG002
         return np.array(
             [
                 _jrrle.particle_tracing_f2py.interpolate_yee(*point, d + 3)

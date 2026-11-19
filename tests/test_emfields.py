@@ -22,7 +22,7 @@ def make_coords() -> dict[str, np.ndarray]:
 
 
 class emfields_test:
-    def B(self, r: ArrayLike) -> np.ndarray:
+    def B(self, _t, r: ArrayLike) -> np.ndarray:
         r = np.asarray(r)
         return np.array(
             [
@@ -32,7 +32,7 @@ class emfields_test:
             ]
         )
 
-    def E(self, r: ArrayLike) -> np.ndarray:
+    def E(self, _t, r: ArrayLike) -> np.ndarray:
         r = np.asarray(r)
         return np.array(
             [
@@ -53,8 +53,8 @@ class emfields_test:
 def test_emfields_uniform(emfields_uniform):
     emfields = emfields_uniform(E_0=[1.0, 2.0, 3.0], B_0=[4.0, 5.0, 6.0])
     pos = [6.0, 7.0, 8.0]
-    assert np.allclose(emfields.E(pos), [1.0, 2.0, 3.0])
-    assert np.allclose(emfields.B(pos), [4.0, 5.0, 6.0])
+    assert np.allclose(emfields.E(0.0, pos), [1.0, 2.0, 3.0])
+    assert np.allclose(emfields.B(0.0, pos), [4.0, 5.0, 6.0])
 
 
 @pytest.mark.parametrize(
@@ -74,8 +74,8 @@ def test_emfields_dipole(emfields_dipole):
         * (3 * r_hat * np.dot(r_hat, m_E) - m_E)
         / (np.linalg.norm(r) ** 3)
     )
-    assert np.allclose(emfields.E(r), [0.0, 0.0, 0.0])
-    assert np.allclose(emfields.B(r), B_expected)
+    assert np.allclose(emfields.E(0.0, r), [0.0, 0.0, 0.0])
+    assert np.allclose(emfields.B(0.0, r), B_expected)
 
 
 @pytest.mark.parametrize(
@@ -95,9 +95,10 @@ def test_emfields_dipole_jb_matches_finite_difference(emfields_dipole):
             dr = np.zeros(3)
             dr[j] = h
             jb_fd[:, j] = (
-                np.asarray(emfields.B(r + dr)) - np.asarray(emfields.B(r - dr))
+                np.asarray(emfields.B(0.0, r + dr))
+                - np.asarray(emfields.B(0.0, r - dr))
             ) / (2 * h)
-        jb = np.asarray(emfields.JB(r))
+        jb = np.asarray(emfields.JB(0.0, r))
         assert jb.shape == (3, 3)
         np.testing.assert_allclose(
             jb, jb_fd, rtol=1e-5, atol=1e-5 * np.abs(jb_fd).max()
@@ -109,9 +110,9 @@ def test_emfields_dipole_jb_cxx_matches_python():
     cxx = ggcmpy.tracing.emfields.dipole_cxx(m=m_E)
     r = np.array([3.0 * R_E, -2.0 * R_E, 1.5 * R_E])
     # C++ uses mu0 = 4 pi 1e-7, scipy the CODATA value: they differ by 1.3e-10
-    jb_py = py.JB(r)
+    jb_py = py.JB(0.0, r)
     np.testing.assert_allclose(
-        np.asarray(cxx.JB(r)), jb_py, rtol=0, atol=1e-9 * np.abs(jb_py).max()
+        np.asarray(cxx.JB(0.0, r)), jb_py, rtol=0, atol=1e-9 * np.abs(jb_py).max()
     )
 
 
@@ -131,8 +132,8 @@ def test_emfields_interpolator(interpolator):
     emfields_ip = interpolator(emfields_cc)
     point = (0.1, 0.25, 0.3)
     # since the original field is linear, the interpolation should be exact
-    assert np.allclose(emfields_ip.B(point), emfields.B(point))
-    assert np.allclose(emfields_ip.E(point), emfields.E(point))
+    assert np.allclose(emfields_ip.B(0.0, point), emfields.B(0.0, point))
+    assert np.allclose(emfields_ip.E(0.0, point), emfields.E(0.0, point))
 
 
 @pytest.mark.parametrize(
@@ -154,11 +155,36 @@ def test_emfields_yee(interpolator):
     emfields_ip = interpolator(emfields_yee)
     point = np.array([0.1, 0.25, 0.3])
     # since the original field is linear, the interpolation should be exact
-    assert np.allclose(emfields_ip.B(point), emfields.B(point), atol=1e-7)
-    assert np.allclose(emfields_ip.E(point), emfields.E(point), atol=1e-7)
+    assert np.allclose(emfields_ip.B(0.0, point), emfields.B(0.0, point), atol=1e-7)
+    assert np.allclose(emfields_ip.E(0.0, point), emfields.E(0.0, point), atol=1e-7)
 
     emfields_ip = interpolator(emfields_yee)
     point = np.array([0.1, 0.25, 0.3])
     # since the original field is linear, the interpolation should be exact
-    assert np.allclose(emfields_ip.B(point), emfields.B(point), atol=1e-7)
-    assert np.allclose(emfields_ip.E(point), emfields.E(point), atol=1e-7)
+    assert np.allclose(emfields_ip.B(0.0, point), emfields.B(0.0, point), atol=1e-7)
+    assert np.allclose(emfields_ip.E(0.0, point), emfields.E(0.0, point), atol=1e-7)
+
+
+@pytest.mark.parametrize("t", [-1.0, 0.0, 1.0e3])
+def test_constant_fields_ignore_time(t):
+    """fields that do not depend on time give the same values at every t"""
+    point = [2.0 * R_E, -1.0 * R_E, 0.5 * R_E]
+    uniform = ggcmpy.tracing.emfields.uniform_cxx(
+        E_0=[1.0, 2.0, 3.0], B_0=[4.0, 5.0, 6.0]
+    )
+    dipole = ggcmpy.tracing.emfields.dipole_cxx(m=m_E)
+    dipole_py = ggcmpy.tracing.emfields.dipole_python(m=m_E)
+    for field in (uniform, dipole, dipole_py):
+        np.testing.assert_array_equal(
+            np.asarray(field.B(t, point)), np.asarray(field.B(0.0, point))
+        )
+        np.testing.assert_array_equal(
+            np.asarray(field.E(t, point)), np.asarray(field.E(0.0, point))
+        )
+
+
+def test_yee_cic_has_no_jacobian():
+    """a field without a Jacobian gives NaN for JB, not an error"""
+    ds = ggcmpy.tracing.discretize_emfields_yee(make_coords(), emfields_test())
+    ip = ggcmpy.tracing.emfields.yee_cic_cxx(ds)
+    assert np.isnan(np.asarray(ip.JB(0.0, np.array([0.1, 0.25, 0.3])))).all()

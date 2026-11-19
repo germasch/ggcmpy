@@ -31,16 +31,16 @@ class emfields_gradient:
         self.E_0 = E_0
         self.Gz = Gz
 
-    def B(self, r: ArrayLike) -> np.ndarray:
+    def B(self, _t, r: ArrayLike) -> np.ndarray:
         r = np.asarray(r, dtype=float)
         return np.array(
             [-self.Gz * r[0], 0.0, self.B_0 + self.G * r[0] + self.Gz * r[2]]
         )
 
-    def E(self, r: ArrayLike) -> np.ndarray:  # noqa: ARG002
+    def E(self, _t, r: ArrayLike) -> np.ndarray:  # noqa: ARG002
         return np.array([0.0, self.E_0, 0.0])
 
-    def JB(self, r: ArrayLike) -> np.ndarray:  # noqa: ARG002
+    def JB(self, _t, r: ArrayLike) -> np.ndarray:  # noqa: ARG002
         JB = np.zeros((3, 3))
         JB[0, 0] = -self.Gz
         JB[2, 0] = self.G
@@ -51,14 +51,14 @@ class emfields_gradient:
 class emfields_grid_units(emfields_gradient):
     """The same fields, taking positions in units of R_E, as ggcmpy.tracing fields do."""
 
-    def B(self, r: ArrayLike) -> np.ndarray:
-        return super().B(R_E * np.asarray(r, dtype=float))
+    def B(self, _t, r: ArrayLike) -> np.ndarray:
+        return super().B(0.0, R_E * np.asarray(r, dtype=float))
 
-    def E(self, r: ArrayLike) -> np.ndarray:
-        return super().E(R_E * np.asarray(r, dtype=float))
+    def E(self, _t, r: ArrayLike) -> np.ndarray:
+        return super().E(0.0, R_E * np.asarray(r, dtype=float))
 
-    def JB(self, r: ArrayLike) -> np.ndarray:
-        return R_E * super().JB(R_E * np.asarray(r, dtype=float))
+    def JB(self, _t, r: ArrayLike) -> np.ndarray:
+        return R_E * super().JB(0.0, R_E * np.asarray(r, dtype=float))
 
 
 def make_prts_df(x0: np.ndarray, v0: np.ndarray, id: float = 0.0) -> pd.DataFrame:
@@ -174,11 +174,11 @@ def test_gc_integrator_stops_at_field_boundary():
     """a particle stops where the field becomes invalid, with state FIELD_INVALID"""
 
     class emfields_bounded(emfields_gradient):
-        def B(self, r: ArrayLike) -> np.ndarray:
+        def B(self, _t, r: ArrayLike) -> np.ndarray:
             r = np.asarray(r, dtype=float)
             if r[0] > 1.0:  # [m]
                 return np.full(3, np.nan)
-            return super().B(r)
+            return super().B(0.0, r)
 
     fields = emfields_bounded(1e-8, 0.0, 1e-4)
     q, m = -constants.e, constants.m_e
@@ -264,7 +264,7 @@ def test_gc_integrator_stops_at_start_if_gca_violated():
     """a particle that violates the GCA at its starting position stops at once"""
 
     class emfields_strong_E(emfields_gradient):
-        def E(self, r: ArrayLike) -> np.ndarray:  # noqa: ARG002
+        def E(self, _t, r: ArrayLike) -> np.ndarray:  # noqa: ARG002
             return np.array([0.0, 2 * constants.c * self.B_0, 0.0])
 
     fields = emfields_strong_E(1e-8, 0.0, 0.0)

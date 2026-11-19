@@ -144,11 +144,11 @@ class boris_cxx(boris_base):
 class emfields_jb(Protocol):
     """Fields with B, E and the Jacobian JB of B, as needed by gc_integrator."""
 
-    def B(self, r: np.ndarray) -> np.ndarray: ...
+    def B(self, t: float, r: np.ndarray) -> np.ndarray: ...
 
-    def E(self, r: np.ndarray) -> np.ndarray: ...
+    def E(self, t: float, r: np.ndarray) -> np.ndarray: ...
 
-    def JB(self, r: np.ndarray) -> np.ndarray: ...
+    def JB(self, t: float, r: np.ndarray) -> np.ndarray: ...
 
 
 _EVENT_CODES = (state.FIELD_INVALID, state.GCA_VIOLATED)
@@ -205,16 +205,16 @@ class gc_integrator:
         self._scale_E = scale_E
         self._scale_r = scale_r
 
-    def B(self, r: np.ndarray) -> np.ndarray:
-        return self._scale_B * np.asarray(self._fields.B(r / self._scale_r))
+    def B(self, t: float, r: np.ndarray) -> np.ndarray:
+        return self._scale_B * np.asarray(self._fields.B(t, r / self._scale_r))
 
-    def E(self, r: np.ndarray) -> np.ndarray:
-        return self._scale_E * np.asarray(self._fields.E(r / self._scale_r))
+    def E(self, t: float, r: np.ndarray) -> np.ndarray:
+        return self._scale_E * np.asarray(self._fields.E(t, r / self._scale_r))
 
-    def JB(self, r: np.ndarray) -> np.ndarray:
+    def JB(self, t: float, r: np.ndarray) -> np.ndarray:
         """Jacobian of B, JB[i, j] = dB_i / dx_j, in T/m."""
         return (self._scale_B / self._scale_r) * np.asarray(
-            self._fields.JB(r / self._scale_r)
+            self._fields.JB(t, r / self._scale_r)
         )
 
     def _gamma(self, u_par: float, mu: float, B_mag: float) -> float:
@@ -222,16 +222,16 @@ class gc_integrator:
             np.sqrt(1.0 + (u_par**2 + 2.0 * mu * B_mag / self.m) / constants.c**2)
         )
 
-    def _rhs(self, t: float, y: np.ndarray) -> np.ndarray:  # noqa: ARG002 pylint: disable=unused-argument
+    def _rhs(self, t: float, y: np.ndarray) -> np.ndarray:
         x_gc = y[0:3]
-        if not self.field_valid(x_gc):
+        if not self.field_valid(t, x_gc):
             # keep the solver away from NaN; the field event ends the integration
             return np.zeros(5)
         u_par = y[3]
         mu = y[4]
-        B = self.B(x_gc)
-        JB = self.JB(x_gc)
-        E = self.E(x_gc)
+        B = self.B(t, x_gc)
+        JB = self.JB(t, x_gc)
+        E = self.E(t, x_gc)
         B_mag = np.linalg.norm(B)
         b_unit = B / B_mag
         # grad |B|_j = sum_i b_i dB_i/dx_j
@@ -249,12 +249,14 @@ class gc_integrator:
         du_par_dt = (self.q / self.m) * inv_Bpar_star * np.dot(B_star, E_star)
         return np.concatenate([dx_gc_dt, [du_par_dt, 0.0]])
 
-    def field_valid(self, x: np.ndarray) -> bool:
+    def field_valid(self, t: float, x: np.ndarray) -> bool:
         """False if B, E or JB is not finite at position x (m), or B vanishes there."""
-        B = self.B(x)
+        B = self.B(t, x)
         if not np.all(np.isfinite(B)) or np.linalg.norm(B) == 0.0:
             return False
-        return bool(np.all(np.isfinite(self.E(x))) and np.all(np.isfinite(self.JB(x))))
+        return bool(
+            np.all(np.isfinite(self.E(t, x))) and np.all(np.isfinite(self.JB(t, x)))
+        )
 
     def integrate(
         self,
@@ -339,15 +341,15 @@ class gc_integrator:
     def _margins(self, t: float, y: np.ndarray, eps_max: float) -> dict[state, float]:
         """Margins for each condition: positive means valid, negative means violated."""
         x = y[0:3]
-        if not self.field_valid(x):
+        if not self.field_valid(t, x):
             # leaving the field is reported by FIELD_INVALID alone
             return {state.FIELD_INVALID: -1.0, state.GCA_VIOLATED: 1.0}
-        B = self.B(x)
+        B = self.B(t, x)
         B_mag = float(np.linalg.norm(B))
         b_unit = B / B_mag
-        E = self.E(x)
+        E = self.E(t, x)
         E_perp = E - np.dot(E, b_unit) * b_unit
-        grad_B = self.JB(x).T @ b_unit
+        grad_B = self.JB(t, x).T @ b_unit
         rho = np.sqrt(2.0 * self.m * y[4] / B_mag) / abs(self.q)
         eps = rho * np.linalg.norm(grad_B) / B_mag
         dxdt = self._rhs(t, y)[0:3]

@@ -49,25 +49,25 @@ class calc_guiding_center:
             x = np.array([row.x, row.y, row.z])
             u = np.array([row.ux, row.uy, row.uz])
 
-            x_gc, y_gc, z_gc, u_par, mu, E_kin = self._to_guiding_center(x, u)
+            x_gc, y_gc, z_gc, u_par, mu, E_kin = self._to_guiding_center(row.time, x, u)
             return pd.Series(
                 [row.id, row.time, x_gc, y_gc, z_gc, u_par, mu, E_kin],
                 index=["id", "time", "x_gc", "y_gc", "z_gc", "u_par", "mu", "E_kin"],
             )
 
-        assert len(args) == 2, "Expected either a single row or two arguments (x, u)"
-        x, u = args
-        return self._to_guiding_center(x, u)
+        assert len(args) == 3, "Expected either a single row or (t, x, u)"
+        t, x, u = args
+        return self._to_guiding_center(t, x, u)
 
     def _to_guiding_center(
-        self, x: np.ndarray, u: np.ndarray
+        self, t: float, x: np.ndarray, u: np.ndarray
     ) -> tuple[float, float, float, float, float, float]:
         """
-        Calculate the guiding center position for a given position and velocity.
+        Calculate the guiding center position for a given time, position and velocity.
 
         Returns (x_gc, y_gc, z_gc, u_par, mu, E_kin), with E_kin in eV.
         """
-        B = self.scale_B * self.fields.B(x)
+        B = self.scale_B * self.fields.B(t, x)
         B_mag = np.linalg.norm(B)
         b_unit = B / B_mag
         x_gc = x + constants.c * np.cross(u, b_unit) / (
@@ -75,7 +75,7 @@ class calc_guiding_center:
         )
 
         # get B, E at guiding center position
-        B = self.scale_B * self.fields.B(x_gc)
+        B = self.scale_B * self.fields.B(t, x_gc)
         B_mag = np.linalg.norm(B)
         b_unit = B / B_mag
         u_par = np.dot(u, b_unit)

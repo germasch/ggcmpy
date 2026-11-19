@@ -263,8 +263,12 @@ NB_MODULE(_openggcm, m)
       .def("__repr__", &test::test_xtadapt::repr);
 
   nb::class_<emfields>(m, "emfields")
-      .def("E", &emfields::E, "r"_a)
-      .def("B", &emfields::B, "r"_a)
+      .def("E", &emfields::E, "t"_a, "r"_a)
+      .def("B", &emfields::B, "t"_a, "r"_a)
+      .def(
+          "JB", [](const emfields &self, double t, double3 r)
+          { return jb_to_numpy(self.JB(t, r)); }, "t"_a, "r"_a,
+          "Jacobian of B, JB[i, j] = dB_i / dx_j; NaN if the field has none")
       .def("__repr__", &emfields::repr);
 
   nb::class_<emfields_uniform, emfields>(m, "emfields_uniform")
@@ -272,11 +276,7 @@ NB_MODULE(_openggcm, m)
            "B_0"_a = double3{0.0, 0.0, 0.0});
 
   nb::class_<emfields_dipole, emfields>(m, "emfields_dipole")
-      .def(nb::init<double3>(), "m"_a)
-      .def(
-          "JB", [](const emfields_dipole &self, double3 r)
-          { return jb_to_numpy(self.JB(r)); }, "r"_a,
-          "Jacobian of B, JB[i, j] = dB_i / dx_j");
+      .def(nb::init<double3>(), "m"_a);
 
   using array1d = nb::ndarray<const double, nb::ndim<1>, nb::any_contig>;
   using array3d = nb::ndarray<const double, nb::ndim<3>, nb::any_contig>;
@@ -295,11 +295,7 @@ NB_MODULE(_openggcm, m)
       .def(nb::init<array3d, array3d, array3d, array3d, array3d, array3d,
                     array1d, array1d, array1d, array1d, array1d, array1d>(),
            "e1x"_a, "e1y"_a, "e1z"_a, "b1x"_a, "b1y"_a, "b1z"_a, "x"_a, "y"_a,
-           "z"_a, "x_nc"_a, "y_nc"_a, "z_nc"_a)
-      .def(
-          "JB", [](const emfields_yee_tsc<array1d, array3d> &self, double3 r)
-          { return jb_to_numpy(self.JB(r)); }, "r"_a,
-          "Jacobian of B, JB[i, j] = dB_i / dx_j, in grid coordinates");
+           "z"_a, "x_nc"_a, "y_nc"_a, "z_nc"_a);
 
   // ==================================================================
   // tracing submodule

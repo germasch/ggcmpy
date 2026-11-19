@@ -17,12 +17,12 @@ namespace
 class wall_fields : public emfields
 {
 public:
-  double3 E(double3 r) const override
+  double3 E(double t, double3 r) const override
   {
     return r[0] > 1.0 ? nan3() : double3{0.0, 0.0, 0.0};
   }
 
-  double3 B(double3 r) const override
+  double3 B(double t, double3 r) const override
   {
     return r[0] > 1.0 ? nan3() : double3{0.0, 0.0, 1.0e-6};
   }

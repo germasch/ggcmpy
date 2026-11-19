@@ -130,7 +130,7 @@ def test_boris_integrator_dipole():
     q = -constants.e
     m = constants.m_e
     x0 = np.array([5.0 * R_E, 0.0, 0.0])  # [m]
-    B_0 = np.linalg.norm(fields.B(x0))
+    B_0 = np.linalg.norm(fields.B(0.0, x0))
     E_kin = 1000.0 * 1e3 * constants.e  # 1000 keV in J
     gamma = 1.0 + E_kin / (m * constants.c**2)
     v_e = constants.c * np.sqrt(1.0 - 1.0 / gamma**2)
@@ -149,7 +149,9 @@ def test_boris_integrator_dipole():
     boris = ggcmpy.tracing.integrator.boris_cxx(fields, q, m)
     _, df = boris.integrate(prts, t_final=t_final, snapshot_interval_steps=1)
 
-    B_final = np.linalg.norm(fields.B(df.loc[df.index[-1], ["x", "y", "z"]].to_numpy()))
+    B_final = np.linalg.norm(
+        fields.B(0.0, df.loc[df.index[-1], ["x", "y", "z"]].to_numpy())
+    )
     om_ce_final = gyro_frequency(B_final, q, m, u0)
     t_ce_final = 2.0 * np.pi / om_ce_final
 
@@ -185,7 +187,7 @@ def test_boris_integrator_snapshot(integrator):
     q = -constants.e
     m = constants.m_e
     x0 = np.array([5.0 * R_E, 0.0, 0.0])  # [m]
-    B_0 = np.linalg.norm(fields.B(x0))
+    B_0 = np.linalg.norm(fields.B(0.0, x0))
     E_kin = 1000.0 * 1e3 * constants.e  # 1000 keV in J
     gamma = 1.0 + E_kin / (m * constants.c**2)
     v_e = constants.c * np.sqrt(1.0 - 1.0 / gamma**2)

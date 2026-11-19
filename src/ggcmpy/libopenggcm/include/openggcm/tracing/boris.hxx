@@ -36,10 +36,11 @@ public:
     x += (dt / scale_r_) * u * inv_gamma * constants::c;
   }
 
-  void push_u(double3 &x, double3 &u, double dt) const
+  // t is the time at which the fields are evaluated (mid-step for the push)
+  void push_u(double t, double3 &x, double3 &u, double dt) const
   {
-    auto E = scale_E_ * emfields_.get().E(x);
-    auto B = scale_B_ * emfields_.get().B(x);
+    auto E = scale_E_ * emfields_.get().E(t, x);
+    auto B = scale_B_ * emfields_.get().B(t, x);
 
     double dq = 0.5 * (q_ / m_) * dt;
     // Half acceleration due to electric field
@@ -104,7 +105,7 @@ public:
 
         double3 x_prev = x, u_prev = u;
 
-        double3 B = scale_B_ * emfields_.get().B(x);
+        double3 B = scale_B_ * emfields_.get().B(t, x);
         double gamma = std::sqrt(1.0 + norm2(u));
         double om_c = 2.0 * std::abs(qprime) * norm(B) / gamma;
         double dt = dt_max_gyro * 2.0 * constants::pi / om_c;
@@ -126,7 +127,7 @@ public:
         // are NaN outside the grid; stop at the last finite state instead.
         double3 x_new = x, u_new = u;
         push_x(x_new, u_new, .5 * dt);
-        push_u(x_new, u_new, dt);
+        push_u(t + .5 * dt, x_new, u_new, dt);
         push_x(x_new, u_new, .5 * dt);
         auto all_finite = [](const double3 &v)
         {

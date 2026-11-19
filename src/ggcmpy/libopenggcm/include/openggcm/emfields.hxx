@@ -6,18 +6,37 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
+#include <limits>
 #include <string>
 
 namespace openggcm
 {
 
+// Electromagnetic fields, as functions of time t (in seconds, from the start of
+// the simulation) and position r. Fields that do not depend on time ignore t.
 class emfields
 {
 public:
   virtual ~emfields() = default;
 
-  virtual double3 E(double3 r) const = 0;
-  virtual double3 B(double3 r) const = 0;
+  virtual double3 E(double t, double3 r) const = 0;
+  virtual double3 B(double t, double3 r) const = 0;
+
+  // Jacobian of B, with J(i, j) = dB_i / dx_j. NaN for fields without one.
+  virtual double33 JB(double t, double3 r) const
+  {
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    double33 J;
+    for (std::size_t i = 0; i < 3; i++)
+    {
+      for (std::size_t j = 0; j < 3; j++)
+      {
+        J(i, j) = nan;
+      }
+    }
+    return J;
+  }
+
   virtual std::string repr() const = 0;
 };
 
@@ -26,8 +45,9 @@ class emfields_uniform : public emfields
 public:
   emfields_uniform(double3 E_0, double3 B_0) : _E_0(E_0), _B_0(B_0) {}
 
-  double3 E(double3 r) const override { return _E_0; }
-  double3 B(double3 r) const override { return _B_0; }
+  double3 E(double t, double3 r) const override { return _E_0; }
+  double3 B(double t, double3 r) const override { return _B_0; }
+  double33 JB(double t, double3 r) const override { return {}; }
 
   std::string repr() const override
   {
@@ -47,8 +67,8 @@ class emfields_dipole : public emfields
 public:
   emfields_dipole(double3 m) : m_(m) {}
 
-  double3 E(double3 r) const override { return {}; }
-  double3 B(double3 r) const override
+  double3 E(double t, double3 r) const override { return {}; }
+  double3 B(double t, double3 r) const override
   {
     double rnorm = norm(r);
     double3 rhat = r / rnorm;
@@ -57,7 +77,7 @@ public:
   }
 
   // Analytic Jacobian of B, with J(i, j) = dB_i / dx_j
-  double33 JB(double3 r) const
+  double33 JB(double t, double3 r) const override
   {
     double rnorm = norm(r);
     double rn5 = std::pow(rnorm, 5), rn7 = std::pow(rnorm, 7);
@@ -213,14 +233,15 @@ public:
 
   using base_type::base_type;
 
-  double3 E(double3 r) const override
+  // The data are a single time (the frame), so t is ignored.
+  double3 E(double t, double3 r) const override
   {
     return {interpolate(r, this->e1x_, this->x_, this->y_nc_, this->z_nc_),
             interpolate(r, this->e1y_, this->x_nc_, this->y_, this->z_nc_),
             interpolate(r, this->e1z_, this->x_nc_, this->y_nc_, this->z_)};
   }
 
-  double3 B(double3 r) const override
+  double3 B(double t, double3 r) const override
   {
     return {interpolate(r, this->b1x_, this->x_nc_, this->y_, this->z_),
             interpolate(r, this->b1y_, this->x_, this->y_nc_, this->z_),
@@ -264,14 +285,15 @@ public:
 
   using base_type::base_type;
 
-  double3 E(double3 r) const override
+  // The data are a single time (the frame), so t is ignored.
+  double3 E(double t, double3 r) const override
   {
     return {interpolate(r, this->e1x_, this->x_, this->y_nc_, this->z_nc_),
             interpolate(r, this->e1y_, this->x_nc_, this->y_, this->z_nc_),
             interpolate(r, this->e1z_, this->x_nc_, this->y_nc_, this->z_)};
   }
 
-  double3 B(double3 r) const override
+  double3 B(double t, double3 r) const override
   {
     return {interpolate(r, this->b1x_, this->x_nc_, this->y_, this->z_),
             interpolate(r, this->b1y_, this->x_, this->y_nc_, this->z_),
@@ -280,7 +302,7 @@ public:
 
   // Jacobian of B, with J(i, j) = dB_i / dx_j, in grid coordinates. Rows are
   // NaN where a stencil leaves the grid, as for B.
-  double33 JB(double3 r) const
+  double33 JB(double t, double3 r) const override
   {
     double33 J;
     double3 g0 = gradient(r, this->b1x_, this->x_nc_, this->y_, this->z_);

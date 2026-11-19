@@ -47,18 +47,22 @@ def make_vector_field(
     return flds
 
 
-def discretize_emfields_cc(coords: dict[str, np.ndarray], fields: Any) -> xr.Dataset:
+def discretize_emfields_cc(
+    coords: dict[str, np.ndarray], fields: Any, t: float = 0.0
+) -> xr.Dataset:
     b_grid = [("bx", ("x", "y", "z")), ("by", ("x", "y", "z")), ("bz", ("x", "y", "z"))]
     e_grid = [("ex", ("x", "y", "z")), ("ey", ("x", "y", "z")), ("ez", ("x", "y", "z"))]
 
     return xr.Dataset(
-        make_vector_field(b_grid, coords, fields.B)
-        | make_vector_field(e_grid, coords, fields.E),
+        make_vector_field(b_grid, coords, lambda r: fields.B(t, r))
+        | make_vector_field(e_grid, coords, lambda r: fields.E(t, r)),
         coords=coords,
     )
 
 
-def discretize_emfields_yee(coords: dict[str, np.ndarray], fields: Any) -> xr.Dataset:
+def discretize_emfields_yee(
+    coords: dict[str, np.ndarray], fields: Any, t: float = 0.0
+) -> xr.Dataset:
     b1_grid = [
         ("bx1", ("x_nc", "y", "z")),
         ("by1", ("x", "y_nc", "z")),
@@ -71,7 +75,7 @@ def discretize_emfields_yee(coords: dict[str, np.ndarray], fields: Any) -> xr.Da
     ]
 
     return xr.Dataset(
-        make_vector_field(b1_grid, coords, fields.B)
-        | make_vector_field(e1_grid, coords, fields.E),
+        make_vector_field(b1_grid, coords, lambda r: fields.B(t, r))
+        | make_vector_field(e1_grid, coords, lambda r: fields.E(t, r)),
         coords=coords,
     )

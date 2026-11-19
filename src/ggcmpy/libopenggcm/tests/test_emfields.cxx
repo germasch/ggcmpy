@@ -11,8 +11,8 @@ TEST(EmfieldsTest, ConstantFields)
   double3 B_0 = {4.0, 5.0, 6.0};
   emfields_uniform fields(E_0, B_0);
 
-  EXPECT_EQ(fields.E({0.0, 0.0, 0.0}), E_0);
-  EXPECT_EQ(fields.B({0.0, 0.0, 0.0}), B_0);
+  EXPECT_EQ(fields.E(0.0, {0.0, 0.0, 0.0}), E_0);
+  EXPECT_EQ(fields.B(0.0, {0.0, 0.0, 0.0}), B_0);
 }
 
 TEST(interpolate, cic_weights)
@@ -94,14 +94,14 @@ TEST(EmfieldsTest, OutsideDomainIsNaN)
   double3 below = {-0.5, 1.5, 1.5};
   double3 above = {3.5, 1.5, 1.5};
 
-  EXPECT_NEAR(cic.B(inside)[0], 1.0, 1e-10);
-  EXPECT_NEAR(tsc.B(inside)[0], 1.0, 1e-10);
+  EXPECT_NEAR(cic.B(0.0, inside)[0], 1.0, 1e-10);
+  EXPECT_NEAR(tsc.B(0.0, inside)[0], 1.0, 1e-10);
 
   for (const auto &r : {below, above})
   {
-    EXPECT_TRUE(std::isnan(cic.E(r)[0]));
-    EXPECT_TRUE(std::isnan(cic.B(r)[0]));
-    EXPECT_TRUE(std::isnan(tsc.E(r)[0]));
-    EXPECT_TRUE(std::isnan(tsc.B(r)[0]));
+    EXPECT_TRUE(std::isnan(cic.E(0.0, r)[0]));
+    EXPECT_TRUE(std::isnan(cic.B(0.0, r)[0]));
+    EXPECT_TRUE(std::isnan(tsc.E(0.0, r)[0]));
+    EXPECT_TRUE(std::isnan(tsc.B(0.0, r)[0]));
   }
 }

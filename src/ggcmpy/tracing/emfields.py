@@ -23,9 +23,9 @@ class emfields(Protocol):
             Returns the electric field vector at position r.
     """
 
-    def B(self, r: np.ndarray) -> np.ndarray: ...
+    def B(self, t: float, r: np.ndarray) -> np.ndarray: ...
 
-    def E(self, r: np.ndarray) -> np.ndarray: ...
+    def E(self, t: float, r: np.ndarray) -> np.ndarray: ...
 
 
 class uniform_python:
@@ -47,10 +47,10 @@ class uniform_python:
         self.B_0 = np.asarray(B_0) if B_0 is not None else np.array([0.0, 0.0, 0.0])
         self.E_0 = np.asarray(E_0) if E_0 is not None else np.array([0.0, 0.0, 0.0])
 
-    def B(self, r: ArrayLike) -> np.ndarray:  # noqa: ARG002 pylint: disable=unused-argument
+    def B(self, t: float, r: ArrayLike) -> np.ndarray:  # noqa: ARG002 pylint: disable=unused-argument
         return self.B_0
 
-    def E(self, r: ArrayLike) -> np.ndarray:  # noqa: ARG002 pylint: disable=unused-argument
+    def E(self, t: float, r: ArrayLike) -> np.ndarray:  # noqa: ARG002 pylint: disable=unused-argument
         return self.E_0
 
 
@@ -65,11 +65,11 @@ class uniform_cxx(_openggcm.emfields_uniform):  # type: ignore[misc]
             Returns the uniform electric field vector, independent of position x.
     """
 
-    def B(self, r: ArrayLike) -> np.ndarray:
-        return np.asarray(super().B(r))
+    def B(self, t: float, r: ArrayLike) -> np.ndarray:
+        return np.asarray(super().B(t, r))
 
-    def E(self, r: ArrayLike) -> np.ndarray:
-        return np.asarray(super().E(r))
+    def E(self, t: float, r: ArrayLike) -> np.ndarray:
+        return np.asarray(super().E(t, r))
 
 
 class dipole_python:
@@ -87,7 +87,7 @@ class dipole_python:
     def __init__(self, m: ArrayLike):
         self.m = m
 
-    def B(self, r: ArrayLike):
+    def B(self, t: float, r: ArrayLike):  # noqa: ARG002
         r = np.asarray(r)
         rhat = r / np.linalg.norm(r)
         return (
@@ -97,10 +97,10 @@ class dipole_python:
             / np.linalg.norm(r) ** 3
         )
 
-    def E(self, r: ArrayLike):  # noqa: ARG002 pylint: disable=unused-argument
+    def E(self, t: float, r: ArrayLike):  # noqa: ARG002 pylint: disable=unused-argument
         return np.array([0.0, 0.0, 0.0])
 
-    def JB(self, r: ArrayLike) -> np.ndarray:
+    def JB(self, t: float, r: ArrayLike) -> np.ndarray:  # noqa: ARG002
         """Analytic Jacobian of B, with JB[i, j] = dB_i / dx_j."""
         r = np.asarray(r, dtype=float)
         m = np.asarray(self.m, dtype=float)
@@ -123,11 +123,11 @@ class dipole_cxx(_openggcm.emfields_dipole):  # type: ignore[misc]
     A class representing a magnetic dipole field using C++ implementation.
     """
 
-    def B(self, r: ArrayLike) -> np.ndarray:
-        return np.asarray(super().B(r))
+    def B(self, t: float, r: ArrayLike) -> np.ndarray:
+        return np.asarray(super().B(t, r))
 
-    def E(self, r: ArrayLike) -> np.ndarray:
-        return np.asarray(super().E(r))
+    def E(self, t: float, r: ArrayLike) -> np.ndarray:
+        return np.asarray(super().E(t, r))
 
 
 class interpolator_python:
@@ -139,12 +139,12 @@ class interpolator_python:
         assert {"bx", "by", "bz", "ex", "ey", "ez"} <= ds.data_vars.keys()
         self._ds = ds
 
-    def B(self, point: np.ndarray) -> np.ndarray:
+    def B(self, t: float, point: np.ndarray) -> np.ndarray:  # noqa: ARG002
         return np.array(
             [self._interpolate(self._ds[fld], point) for fld in ["bx", "by", "bz"]]
         )
 
-    def E(self, point: np.ndarray) -> np.ndarray:
+    def E(self, t: float, point: np.ndarray) -> np.ndarray:  # noqa: ARG002
         return np.array(
             [self._interpolate(self._ds[fld], point) for fld in ["ex", "ey", "ez"]]
         )
@@ -163,12 +163,12 @@ class yee_cic_python:
         assert {"bx1", "by1", "bz1", "eflx", "efly", "eflz"} <= ds.data_vars.keys()
         self._ds = ds
 
-    def B(self, point: np.ndarray) -> np.ndarray:
+    def B(self, t: float, point: np.ndarray) -> np.ndarray:  # noqa: ARG002
         return np.array(
             [self._interpolate(self._ds[fld], point) for fld in ["bx1", "by1", "bz1"]]
         )
 
-    def E(self, point: np.ndarray) -> np.ndarray:
+    def E(self, t: float, point: np.ndarray) -> np.ndarray:  # noqa: ARG002
         return np.array(
             [
                 self._interpolate(self._ds[fld], point)
@@ -202,11 +202,11 @@ class yee_cic_cxx(_openggcm.emfields_yee_cic):  # type: ignore[misc]
             ds["z_nc"].to_numpy(),
         )
 
-    def B(self, r: np.ndarray) -> np.ndarray:
-        return np.asarray(super().B(r))
+    def B(self, t: float, r: np.ndarray) -> np.ndarray:
+        return np.asarray(super().B(t, r))
 
-    def E(self, r: np.ndarray) -> np.ndarray:
-        return np.asarray(super().E(r))
+    def E(self, t: float, r: np.ndarray) -> np.ndarray:
+        return np.asarray(super().E(t, r))
 
 
 class yee_tsc_cxx(_openggcm.emfields_yee_tsc):  # type: ignore[misc]
@@ -230,11 +230,11 @@ class yee_tsc_cxx(_openggcm.emfields_yee_tsc):  # type: ignore[misc]
             ds["z_nc"].to_numpy(),
         )
 
-    def B(self, r: np.ndarray) -> np.ndarray:
-        return np.asarray(super().B(r))
+    def B(self, t: float, r: np.ndarray) -> np.ndarray:
+        return np.asarray(super().B(t, r))
 
-    def E(self, r: np.ndarray) -> np.ndarray:
-        return np.asarray(super().E(r))
+    def E(self, t: float, r: np.ndarray) -> np.ndarray:
+        return np.asarray(super().E(t, r))
 
 
 class yee_tsc_python:
@@ -340,7 +340,7 @@ class yee_tsc_python:
             "z_nc": self._tsc_weights(z, self.z_nc),
         }
 
-    def B(self, R: ArrayLike) -> np.ndarray:
+    def B(self, t: float, R: ArrayLike) -> np.ndarray:  # noqa: ARG002
         ip = self._get_ip(np.asarray(R, dtype=float))
         Bx, _ = self._interpolate_field_and_grad(
             self.bx1, (ip["x_nc"], ip["y"], ip["z"])
@@ -353,7 +353,7 @@ class yee_tsc_python:
         )
         return np.array([Bx, By, Bz])
 
-    def E(self, R: ArrayLike) -> np.ndarray:
+    def E(self, t: float, R: ArrayLike) -> np.ndarray:  # noqa: ARG002
         # E is staggered differently from B, see prepare_yee_dataset
         ip = self._get_ip(np.asarray(R, dtype=float))
         Ex, _ = self._interpolate_field_and_grad(
@@ -367,7 +367,7 @@ class yee_tsc_python:
         )
         return np.array([Ex, Ey, Ez])
 
-    def JB(self, R: ArrayLike) -> np.ndarray:
+    def JB(self, t: float, R: ArrayLike) -> np.ndarray:  # noqa: ARG002
         """Jacobian of B, with ``JB[i, j] = dB_i / dx_j``."""
         ip = self._get_ip(np.asarray(R, dtype=float))
         _, dBx = self._interpolate_field_and_grad(

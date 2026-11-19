@@ -19,12 +19,12 @@ from ggcmpy.tracing.events import (
 class wall_fields:
     """Uniform B along z, NaN for x > 1, as fields are outside their grid."""
 
-    def B(self, r):
+    def B(self, _t, r):
         if np.asarray(r, dtype=float)[0] > 1.0:
             return np.full(3, np.nan)
         return np.array([0.0, 0.0, 1.0e-6])
 
-    def E(self, r):
+    def E(self, _t, r):
         if np.asarray(r, dtype=float)[0] > 1.0:
             return np.full(3, np.nan)
         return np.zeros(3)
@@ -58,10 +58,10 @@ def test_boris_python_stops_at_nan_field():
 class uniform_fields:
     """Uniform B along z, no E, valid everywhere."""
 
-    def B(self, r):  # noqa: ARG002 pylint: disable=unused-argument
+    def B(self, _t, r):  # noqa: ARG002 pylint: disable=unused-argument
         return np.array([0.0, 0.0, 1.0e-6])
 
-    def E(self, r):  # noqa: ARG002 pylint: disable=unused-argument
+    def E(self, _t, r):  # noqa: ARG002 pylint: disable=unused-argument
         return np.zeros(3)
 
 

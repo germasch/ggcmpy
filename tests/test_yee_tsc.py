@@ -17,10 +17,10 @@ A_LINEAR = np.array(
 
 
 class emfields_linear:
-    def B(self, r: ArrayLike) -> np.ndarray:
+    def B(self, _t, r: ArrayLike) -> np.ndarray:
         return np.asarray(A_LINEAR @ np.asarray(r), dtype=float)
 
-    def E(self, r: ArrayLike) -> np.ndarray:
+    def E(self, _t, r: ArrayLike) -> np.ndarray:
         r = np.asarray(r)
         return np.array(
             [
@@ -32,7 +32,7 @@ class emfields_linear:
 
 
 class emfields_nonlinear:
-    def B(self, r: ArrayLike) -> np.ndarray:
+    def B(self, _t, r: ArrayLike) -> np.ndarray:
         x, y, z = np.asarray(r)
         return np.array(
             [
@@ -42,7 +42,7 @@ class emfields_nonlinear:
             ]
         )
 
-    def E(self, r: ArrayLike) -> np.ndarray:
+    def E(self, _t, r: ArrayLike) -> np.ndarray:
         x, y, z = np.asarray(r)
         return np.array(
             [
@@ -89,10 +89,10 @@ def test_yee_tsc_python_linear_field_exact():
     )
     # stay inside the grid: the stencil is NaN outside it (as in the C++ version)
     for point in random_points(5, extent=0.5):
-        np.testing.assert_allclose(ip.B(point), emfields.B(point), atol=1e-7)
-        np.testing.assert_allclose(ip.E(point), emfields.E(point), atol=1e-7)
+        np.testing.assert_allclose(ip.B(0.0, point), emfields.B(0.0, point), atol=1e-7)
+        np.testing.assert_allclose(ip.E(0.0, point), emfields.E(0.0, point), atol=1e-7)
         # TSC reproduces linear fields exactly, so the gradient must be exact too
-        np.testing.assert_allclose(ip.JB(point), A_LINEAR, atol=1e-7)
+        np.testing.assert_allclose(ip.JB(0.0, point), A_LINEAR, atol=1e-7)
 
 
 @pytest.mark.parametrize("uniform", [True, False])
@@ -107,9 +107,9 @@ def test_yee_tsc_python_jacobian_matches_finite_difference(uniform, point):
     for j in range(3):
         dr = np.zeros(3)
         dr[j] = h
-        jb_fd[:, j] = (ip.B(point + dr) - ip.B(point - dr)) / (2 * h)
+        jb_fd[:, j] = (ip.B(0.0, point + dr) - ip.B(0.0, point - dr)) / (2 * h)
 
-    np.testing.assert_allclose(ip.JB(point), jb_fd, rtol=1e-4, atol=1e-6)
+    np.testing.assert_allclose(ip.JB(0.0, point), jb_fd, rtol=1e-4, atol=1e-6)
 
 
 @pytest.mark.parametrize("uniform", [True, False])
@@ -123,10 +123,10 @@ def test_yee_tsc_python_matches_cxx_for_nonlinear_field(uniform):
     # stencil leaves the grid, and the Python version does the same.
     for point in random_points(20, seed=2, extent=0.5):
         np.testing.assert_allclose(
-            ip_py.B(point), ip_cxx.B(point), rtol=1e-10, atol=1e-12
+            ip_py.B(0.0, point), ip_cxx.B(0.0, point), rtol=1e-10, atol=1e-12
         )
         np.testing.assert_allclose(
-            ip_py.E(point), ip_cxx.E(point), rtol=1e-10, atol=1e-12
+            ip_py.E(0.0, point), ip_cxx.E(0.0, point), rtol=1e-10, atol=1e-12
         )
 
 
@@ -138,9 +138,9 @@ def test_yee_tsc_cxx_jb_matches_python(uniform):
     ip_py = ggcmpy.tracing.emfields.yee_tsc_python(emfields_yee)
     ip_cxx = ggcmpy.tracing.emfields.yee_tsc_cxx(emfields_yee)
     for point in random_points(20, seed=3, extent=0.5):
-        jb_cxx = np.asarray(ip_cxx.JB(point))
+        jb_cxx = np.asarray(ip_cxx.JB(0.0, point))
         assert jb_cxx.shape == (3, 3)
-        np.testing.assert_allclose(jb_cxx, ip_py.JB(point), rtol=1e-10, atol=1e-12)
+        np.testing.assert_allclose(jb_cxx, ip_py.JB(0.0, point), rtol=1e-10, atol=1e-12)
 
 
 @pytest.mark.parametrize("uniform", [True, False])
@@ -155,10 +155,10 @@ def test_yee_tsc_cxx_jb_matches_finite_difference(uniform):
         for j in range(3):
             dr = np.zeros(3)
             dr[j] = h
-            B_plus = np.asarray(ip_cxx.B(point + dr))
-            B_minus = np.asarray(ip_cxx.B(point - dr))
+            B_plus = np.asarray(ip_cxx.B(0.0, point + dr))
+            B_minus = np.asarray(ip_cxx.B(0.0, point - dr))
             jb_fd[:, j] = (B_plus - B_minus) / (2 * h)
-        np.testing.assert_allclose(ip_cxx.JB(point), jb_fd, rtol=1e-4, atol=1e-6)
+        np.testing.assert_allclose(ip_cxx.JB(0.0, point), jb_fd, rtol=1e-4, atol=1e-6)
 
 
 def test_yee_tsc_cxx_returns_numpy_arrays():
@@ -167,9 +167,9 @@ def test_yee_tsc_cxx_returns_numpy_arrays():
         ggcmpy.tracing.discretize_emfields_yee(make_coords(), emfields_nonlinear())
     )
     point = random_points(1, extent=0.5)[0]
-    assert isinstance(ip_cxx.B(point), np.ndarray)
-    assert isinstance(ip_cxx.E(point), np.ndarray)
-    assert isinstance(ip_cxx.JB(point), np.ndarray)
+    assert isinstance(ip_cxx.B(0.0, point), np.ndarray)
+    assert isinstance(ip_cxx.E(0.0, point), np.ndarray)
+    assert isinstance(ip_cxx.JB(0.0, point), np.ndarray)
 
 
 def test_yee_tsc_cxx_jb_exact_for_linear_field():
@@ -178,7 +178,7 @@ def test_yee_tsc_cxx_jb_exact_for_linear_field():
         ggcmpy.tracing.discretize_emfields_yee(make_coords(), emfields_linear())
     )
     for point in random_points(5, extent=0.5):
-        np.testing.assert_allclose(ip_cxx.JB(point), A_LINEAR, atol=1e-7)
+        np.testing.assert_allclose(ip_cxx.JB(0.0, point), A_LINEAR, atol=1e-7)
 
 
 def test_yee_tsc_cxx_jb_nan_outside_grid():
@@ -188,8 +188,8 @@ def test_yee_tsc_cxx_jb_nan_outside_grid():
     ip_py = ggcmpy.tracing.emfields.yee_tsc_python(emfields_yee)
     ip_cxx = ggcmpy.tracing.emfields.yee_tsc_cxx(emfields_yee)
     point = np.array([1.5, 0.0, 0.0])
-    assert np.isnan(np.asarray(ip_cxx.JB(point))).all()
-    assert np.isnan(ip_py.JB(point)).all()
+    assert np.isnan(np.asarray(ip_cxx.JB(0.0, point))).all()
+    assert np.isnan(ip_py.JB(0.0, point)).all()
 
 
 @pytest.mark.parametrize("uniform", [True, False])
@@ -204,7 +204,7 @@ def test_yee_tsc_python_continuous_across_nodes(uniform):
     for node in crossings:
         point = np.array([node, 0.1, 0.2])
         dr = np.array([eps, 0.0, 0.0])
-        jump = ip.B(point + dr) - ip.B(point - dr)
+        jump = ip.B(0.0, point + dr) - ip.B(0.0, point - dr)
         assert np.abs(jump).max() < 1e-6
 
 
