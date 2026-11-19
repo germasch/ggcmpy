@@ -16,6 +16,7 @@ def test_particles_cxx():
             "uy": [0.0, 1.0, 0.0],
             "uz": [0.0, 0.0, 1.0],
             "id": [0, 1, 2],
+            "state": [0, 1, 0],
         }
     )
     prts = particles_cxx_from_pandas(prts_df)
@@ -23,3 +24,21 @@ def test_particles_cxx():
     assert repr(prts) == "particles(size=3)"
     prts_df2 = particles_cxx_to_pandas(prts)
     assert prts_df.equals(prts_df2)
+
+
+def test_particles_cxx_state_roundtrip():
+    prts_df = pd.DataFrame(
+        {
+            "time": [0.0, 1.0],
+            "x": [0.0, 1.0],
+            "y": [0.0, 1.0],
+            "z": [0.0, 1.0],
+            "ux": [1.0, 0.0],
+            "uy": [0.0, 1.0],
+            "uz": [0.0, 0.0],
+            "id": [0, 1],
+            "state": [0, 1],
+        }
+    )
+    prts = particles_cxx_from_pandas(prts_df)
+    assert prts_df.equals(particles_cxx_to_pandas(prts))

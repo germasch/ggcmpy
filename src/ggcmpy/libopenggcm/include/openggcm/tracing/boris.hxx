@@ -85,12 +85,13 @@ public:
       double t = prts.t(n);
       double3 x = prts.r(n);
       double3 u = prts.u(n);
+      state_type s = prts.state(n);
       while (true)
       {
         if (snapshot_interval_steps.has_value() &&
             step % snapshot_interval_steps.value() == 0)
         {
-          snapshots.push_back(prts.id(n), t, x, u);
+          snapshots.push_back(prts.id(n), t, x, u, s);
         }
 
         double3 x_prev = x, u_prev = u;
@@ -126,6 +127,7 @@ public:
         };
         if (!all_finite(x_new) || !all_finite(u_new))
         {
+          s = state_type::FIELD_INVALID;
           break;
         }
         x = x_new;
@@ -139,13 +141,14 @@ public:
           double s1 = x[2] / (x[2] - x_prev[2]);
           double s2 = 1.0 - s1;
           snapshots.push_back(prts.id(n), (t - dt) * s1 + t * s2,
-                              x_prev * s1 + x * s2, u_prev * s1 + u * s2);
+                              x_prev * s1 + x * s2, u_prev * s1 + u * s2, s);
         }
       }
 
       prts.t(n) = t;
       prts.r(n) = x;
       prts.u(n) = u;
+      prts.state(n) = s;
     }
 
     return snapshots;

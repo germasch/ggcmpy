@@ -53,4 +53,5 @@ TEST(tracing, boris_stops_at_nan_field)
   EXPECT_LT(prts.t(0), 1e6);
   EXPECT_TRUE(std::isfinite(prts.r(0)[0]));
   EXPECT_LE(prts.r(0)[0], 1.0);
+  EXPECT_EQ(prts.state(0), tracing::state_type::FIELD_INVALID);
 }

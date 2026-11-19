@@ -300,12 +300,14 @@ NB_MODULE(_openggcm, m)
                [](nb_ndarray_type<const std::size_t> id,
                   nb_ndarray_type<const double> t,
                   nb_ndarray_type<const double> r,
-                  nb_ndarray_type<const double> u)
+                  nb_ndarray_type<const double> u,
+                  nb_ndarray_type<const std::int32_t> state)
                {
                  return new particles(xt_adapt_ndarray(id), xt_adapt_ndarray(t),
-                                      xt_adapt_ndarray(r), xt_adapt_ndarray(u));
+                                      xt_adapt_ndarray(r), xt_adapt_ndarray(u),
+                                      xt_adapt_ndarray(state));
                }),
-           "id"_a, "t"_a, "r"_a, "u"_a)
+           "id"_a, "t"_a, "r"_a, "u"_a, "state"_a)
       .def("__repr__", &particles::repr)
       .def("__len__", [](const particles &p) { return p.size(); })
       .def_prop_ro("t", [](particles &p) { return p.t(); })

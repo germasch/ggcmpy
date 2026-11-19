@@ -191,25 +191,32 @@ class boris_push_python:
 
 
 def particles_cxx_to_pandas(prts: _openggcm.tracing.particles) -> pd.DataFrame:
-    _id, t, r, u = prts.to_tuple()
+    _id, t, r, u, _state = prts.to_tuple()
     if len(t) == 0:
         return pd.DataFrame(
-            columns=("id", "time", "x", "y", "z", "ux", "uy", "uz"), dtype=float
-        )
+            columns=("id", "time", "x", "y", "z", "ux", "uy", "uz", "state"),
+            dtype=float,
+        ).astype({"state": int})
     df = pd.DataFrame(
         np.column_stack((t, r, u)),
         columns=("time", "x", "y", "z", "ux", "uy", "uz"),
     )
     df["id"] = _id
+    df["state"] = np.asarray(_state, dtype=int)
     return df
 
 
 def particles_cxx_from_pandas(df: pd.DataFrame) -> _openggcm.tracing.particles:
+    if "state" in df:
+        states = df["state"].to_numpy(dtype=np.int32)
+    else:
+        states = np.full(len(df), state.VALID, dtype=np.int32)
     return _openggcm.tracing.particles(
         df["id"].to_numpy(),
         df["time"].to_numpy(),
         df[["x", "y", "z"]].to_numpy(),
         df[["ux", "uy", "uz"]].to_numpy(),
+        states,
     )
 
 
