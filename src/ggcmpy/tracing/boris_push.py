@@ -85,36 +85,26 @@ class boris_push_python:
                 u_prev = prts_df.loc[n, ["ux", "uy", "uz"]].to_numpy(dtype=float).copy()
                 t_prev = prts_df["time"].to_numpy(dtype=float)[n]
 
-                B = self._scale_B * self._fields.B(
-                    prts_df.loc[n, ["x", "y", "z"]].to_numpy()
-                )
-                u = prts_df.loc[n, ["ux", "uy", "uz"]].to_numpy()
-                gamma = np.sqrt(1 + np.linalg.norm(u) ** 2)
+                B = self._scale_B * self._fields.B(x_prev)
+                gamma = np.sqrt(1 + np.linalg.norm(u_prev) ** 2)
                 om_c = 2.0 * np.abs(qprime) * np.linalg.norm(B) / gamma
                 dt = dt_max_gyro * 2.0 * np.pi / om_c
                 if dt_max is not None:
                     dt = min(dt_max, dt)
 
-                prts_df.loc[n, ["x", "y", "z"]] = self.push_x(
-                    prts_df.loc[n, ["x", "y", "z"]].to_numpy(),
-                    prts_df.loc[n, ["ux", "uy", "uz"]].to_numpy(),
-                    0.5 * dt,
-                )
-                B = self._scale_B * self._fields.B(
-                    prts_df.loc[n, ["x", "y", "z"]].to_numpy()
-                )
-                E = self._scale_E * self._fields.E(
-                    prts_df.loc[n, ["x", "y", "z"]].to_numpy()
-                )
+                # Take the step on local copies, and commit only if it stays
+                # finite. Fields are NaN outside the grid, which would otherwise
+                # turn the time into NaN and the loop would never end.
+                x_half = self.push_x(x_prev, u_prev, 0.5 * dt)
+                B = self._scale_B * self._fields.B(x_half)
+                E = self._scale_E * self._fields.E(x_half)
+                u_new = self.push_u(u_prev, E, B, qprime * dt)
+                x_new = self.push_x(x_half, u_new, 0.5 * dt)
+                if not (np.all(np.isfinite(x_new)) and np.all(np.isfinite(u_new))):
+                    break
 
-                prts_df.loc[n, ["ux", "uy", "uz"]] = self.push_u(
-                    prts_df.iloc[n][["ux", "uy", "uz"]].to_numpy(), E, B, qprime * dt
-                )
-                prts_df.loc[n, ["x", "y", "z"]] = self.push_x(
-                    prts_df.loc[n, ["x", "y", "z"]].to_numpy(),
-                    prts_df.loc[n, ["ux", "uy", "uz"]].to_numpy(),
-                    0.5 * dt,
-                )
+                prts_df.loc[n, ["x", "y", "z"]] = x_new
+                prts_df.loc[n, ["ux", "uy", "uz"]] = u_new
                 prts_df.loc[n, "time"] += dt
                 step += 1
 

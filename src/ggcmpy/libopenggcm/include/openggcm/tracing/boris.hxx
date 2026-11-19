@@ -113,9 +113,23 @@ public:
           break;
         }
 
-        push_x(x, u, .5 * dt);
-        push_u(x, u, dt);
-        push_x(x, u, .5 * dt);
+        // Take the step on copies, and commit only if it stays finite. Fields
+        // are NaN outside the grid; stop at the last finite state instead.
+        double3 x_new = x, u_new = u;
+        push_x(x_new, u_new, .5 * dt);
+        push_u(x_new, u_new, dt);
+        push_x(x_new, u_new, .5 * dt);
+        auto all_finite = [](const double3 &v)
+        {
+          return std::isfinite(v[0]) && std::isfinite(v[1]) &&
+                 std::isfinite(v[2]);
+        };
+        if (!all_finite(x_new) || !all_finite(u_new))
+        {
+          break;
+        }
+        x = x_new;
+        u = u_new;
         t += dt;
         step++;
 
