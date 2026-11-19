@@ -6,7 +6,9 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
+#include <functional>
 #include <limits>
+#include <stdexcept>
 #include <string>
 
 namespace openggcm
@@ -394,6 +396,61 @@ private:
     }
     return g;
   }
+};
+
+// Linear interpolation in time between two fields: f1 at t1 and f2 at t2, with
+// weight a = (t - t1) / (t2 - t1) on f2. Outside [t1, t2] the weights are
+// extrapolated, not clamped. The fields are referenced, not copied, so they
+// must outlive this object.
+class emfields_linear_in_time : public emfields
+{
+public:
+  emfields_linear_in_time(const emfields &f1, const emfields &f2, double t1,
+                          double t2)
+      : f1_(f1), f2_(f2), t1_(t1), t2_(t2)
+  {
+    if (t1 == t2)
+    {
+      throw std::invalid_argument(
+          "emfields_linear_in_time: t1 and t2 must differ");
+    }
+  }
+
+  double3 E(double t, double3 r) const override
+  {
+    auto [w1, w2] = weights(t);
+    return w1 * f1_.get().E(t1_, r) + w2 * f2_.get().E(t2_, r);
+  }
+
+  double3 B(double t, double3 r) const override
+  {
+    auto [w1, w2] = weights(t);
+    return w1 * f1_.get().B(t1_, r) + w2 * f2_.get().B(t2_, r);
+  }
+
+  double33 JB(double t, double3 r) const override
+  {
+    auto [w1, w2] = weights(t);
+    return w1 * f1_.get().JB(t1_, r) + w2 * f2_.get().JB(t2_, r);
+  }
+
+  std::string repr() const override
+  {
+    return "emfields_linear_in_time(" + f1_.get().repr() + ", " +
+           f2_.get().repr() + ", t1=" + std::to_string(t1_) +
+           ", t2=" + std::to_string(t2_) + ")";
+  }
+
+private:
+  // weights (1 - a, a) for f1 and f2 at time t
+  std::pair<double, double> weights(double t) const
+  {
+    double a = (t - t1_) / (t2_ - t1_);
+    return {1.0 - a, a};
+  }
+
+  std::reference_wrapper<const emfields> f1_, f2_;
+  double t1_, t2_;
 };
 
 } // namespace openggcm

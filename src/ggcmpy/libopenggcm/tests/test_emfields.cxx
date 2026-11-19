@@ -105,3 +105,32 @@ TEST(EmfieldsTest, OutsideDomainIsNaN)
     EXPECT_TRUE(std::isnan(tsc.B(0.0, r)[0]));
   }
 }
+
+TEST(EmfieldsTest, LinearInTimeInterpolatesAndExtrapolates)
+{
+  emfields_uniform f1({0.0, 0.0, 0.0}, {1.0, 2.0, 3.0});
+  emfields_uniform f2({0.0, 0.0, 0.0}, {3.0, 2.0, 1.0});
+  emfields_linear_in_time lin(f1, f2, 0.0, 2.0);
+
+  // at the midpoint, the mean of the two fields
+  double3 mid = lin.B(1.0, {0.0, 0.0, 0.0});
+  EXPECT_NEAR(mid[0], 2.0, 1e-12);
+  EXPECT_NEAR(mid[1], 2.0, 1e-12);
+  EXPECT_NEAR(mid[2], 2.0, 1e-12);
+
+  // the ends give the fields themselves
+  EXPECT_EQ(lin.B(0.0, {0.0, 0.0, 0.0}), f1.B(0.0, {0.0, 0.0, 0.0}));
+  EXPECT_EQ(lin.B(2.0, {0.0, 0.0, 0.0}), f2.B(0.0, {0.0, 0.0, 0.0}));
+
+  // outside [t1, t2] the weights are extrapolated linearly: a = 1.5 here
+  double3 ext = lin.B(3.0, {0.0, 0.0, 0.0});
+  EXPECT_NEAR(ext[0], 4.0, 1e-12);
+  EXPECT_NEAR(ext[1], 2.0, 1e-12);
+  EXPECT_NEAR(ext[2], 0.0, 1e-12);
+}
+
+TEST(EmfieldsTest, LinearInTimeRejectsEqualTimes)
+{
+  emfields_uniform f({0.0, 0.0, 0.0}, {1.0, 2.0, 3.0});
+  EXPECT_THROW(emfields_linear_in_time(f, f, 1.0, 1.0), std::invalid_argument);
+}

@@ -297,6 +297,13 @@ NB_MODULE(_openggcm, m)
            "e1x"_a, "e1y"_a, "e1z"_a, "b1x"_a, "b1y"_a, "b1z"_a, "x"_a, "y"_a,
            "z"_a, "x_nc"_a, "y_nc"_a, "z_nc"_a);
 
+  // the fields are referenced, so the Python objects for f1 and f2 must outlive
+  // this one
+  nb::class_<emfields_linear_in_time, emfields>(m, "emfields_linear_in_time")
+      .def(nb::init<const emfields &, const emfields &, double, double>(),
+           "f1"_a, "f2"_a, "t1"_a, "t2"_a, nb::keep_alive<1, 2>(),
+           nb::keep_alive<1, 3>());
+
   // ==================================================================
   // tracing submodule
   nb::module_ tracing = m.def_submodule("tracing", "tracing submodule");

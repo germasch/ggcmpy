@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 import scipy.constants  # type: ignore[import-untyped]
@@ -380,6 +380,69 @@ class yee_tsc_python:
             self.bz1, (ip["x"], ip["y"], ip["z_nc"])
         )
         return np.array([dBx, dBy, dBz])
+
+
+class linear_in_time_cxx(_openggcm.emfields_linear_in_time):  # type: ignore[misc]
+    """
+    Linear interpolation in time between two C++ fields: f1 at t1 and f2 at t2.
+    The weights are extrapolated outside [t1, t2]. The fields are referenced, so
+    they must outlive this object.
+    """
+
+    def B(self, t: float, r: ArrayLike) -> np.ndarray:
+        return np.asarray(super().B(t, r))
+
+    def E(self, t: float, r: ArrayLike) -> np.ndarray:
+        return np.asarray(super().E(t, r))
+
+    def JB(self, t: float, r: ArrayLike) -> np.ndarray:
+        return np.asarray(super().JB(t, r))
+
+
+class linear_in_time_python:
+    """
+    Linear interpolation in time between two fields, of any kind: f1 at t1 and f2
+    at t2. The weights are extrapolated outside [t1, t2]. JB is NaN if a field has
+    no JB method, as for the C++ fields.
+    """
+
+    def __init__(self, f1: Any, f2: Any, t1: float, t2: float) -> None:
+        if t1 == t2:
+            msg = "t1 and t2 must differ"
+            raise ValueError(msg)
+        self.f1 = f1
+        self.f2 = f2
+        self.t1 = t1
+        self.t2 = t2
+
+    def _weights(self, t: float) -> tuple[float, float]:
+        a = (t - self.t1) / (self.t2 - self.t1)
+        return 1.0 - a, a
+
+    def B(self, t: float, r: ArrayLike) -> np.ndarray:
+        w1, w2 = self._weights(t)
+        return w1 * np.asarray(self.f1.B(self.t1, r)) + w2 * np.asarray(
+            self.f2.B(self.t2, r)
+        )
+
+    def E(self, t: float, r: ArrayLike) -> np.ndarray:
+        w1, w2 = self._weights(t)
+        return w1 * np.asarray(self.f1.E(self.t1, r)) + w2 * np.asarray(
+            self.f2.E(self.t2, r)
+        )
+
+    def JB(self, t: float, r: ArrayLike) -> np.ndarray:
+        w1, w2 = self._weights(t)
+        return w1 * _jb_or_nan(self.f1, self.t1, r) + w2 * _jb_or_nan(
+            self.f2, self.t2, r
+        )
+
+
+def _jb_or_nan(field: Any, t: float, r: ArrayLike) -> np.ndarray:
+    """JB of a field at time t, or NaN if the field has no Jacobian."""
+    if hasattr(field, "JB"):
+        return np.asarray(field.JB(t, r))
+    return np.full((3, 3), np.nan)
 
 
 def prepare_yee_dataset(ds: xr.Dataset) -> xr.Dataset:

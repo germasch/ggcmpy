@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 import scipy.constants  # type: ignore[import-untyped]
 from numpy.typing import ArrayLike
@@ -188,3 +189,88 @@ def test_yee_cic_has_no_jacobian():
     ds = ggcmpy.tracing.discretize_emfields_yee(make_coords(), emfields_test())
     ip = ggcmpy.tracing.emfields.yee_cic_cxx(ds)
     assert np.isnan(np.asarray(ip.JB(0.0, np.array([0.1, 0.25, 0.3])))).all()
+
+
+LINEAR_IN_TIME = [
+    ggcmpy.tracing.emfields.linear_in_time_cxx,
+    ggcmpy.tracing.emfields.linear_in_time_python,
+]
+
+
+@pytest.mark.parametrize("linear_in_time", LINEAR_IN_TIME)
+def test_linear_in_time_interpolates_and_extrapolates(linear_in_time):
+    f1 = ggcmpy.tracing.emfields.uniform_cxx(B_0=[1.0, 2.0, 3.0])
+    f2 = ggcmpy.tracing.emfields.uniform_cxx(B_0=[3.0, 2.0, 1.0])
+    lin = linear_in_time(f1, f2, 0.0, 2.0)
+    r = [0.0, 0.0, 0.0]
+    np.testing.assert_allclose(lin.B(0.0, r), [1.0, 2.0, 3.0])
+    np.testing.assert_allclose(lin.B(1.0, r), [2.0, 2.0, 2.0])
+    np.testing.assert_allclose(lin.B(2.0, r), [3.0, 2.0, 1.0])
+    # a = 1.5 outside the interval: linear extrapolation, not clamping
+    np.testing.assert_allclose(lin.B(3.0, r), [4.0, 2.0, 0.0])
+
+
+@pytest.mark.parametrize("linear_in_time", LINEAR_IN_TIME)
+def test_linear_in_time_jb_blends(linear_in_time):
+    # the second dipole is twice the first, so JB(t) = (1 + a) JB_1
+    f1 = ggcmpy.tracing.emfields.dipole_cxx(m=m_E)
+    f2 = ggcmpy.tracing.emfields.dipole_cxx(m=2.0 * np.asarray(m_E, dtype=float))
+    lin = linear_in_time(f1, f2, 0.0, 1.0)
+    r = np.array([3.0 * R_E, -2.0 * R_E, 1.5 * R_E])
+    jb1 = np.asarray(f1.JB(0.0, r))
+    np.testing.assert_allclose(np.asarray(lin.JB(0.5, r)), 1.5 * jb1, rtol=1e-12)
+
+
+@pytest.mark.parametrize("linear_in_time", LINEAR_IN_TIME)
+def test_linear_in_time_rejects_equal_times(linear_in_time):
+    f = ggcmpy.tracing.emfields.uniform_cxx(B_0=[1.0, 2.0, 3.0])
+    with pytest.raises(ValueError, match="differ"):
+        linear_in_time(f, f, 1.0, 1.0)
+
+
+@pytest.mark.parametrize(
+    "pusher",
+    [ggcmpy.tracing.integrator.boris_cxx, ggcmpy.tracing.integrator.boris_python],
+)
+def test_boris_in_a_linearly_ramped_field(pusher):
+    """du/dt = (q/m) E(t) / c with E(t) = E0 t / T, from rest: u(T) = (q/m) E0 T / (2c)"""
+    E0, T = 1.0e-3, 1.0
+    q, m = -ggcmpy.constants.e, ggcmpy.constants.m_e
+    # B is negligible, so the field is effectively a pure E-field ramp
+    f1 = ggcmpy.tracing.emfields.uniform_cxx(B_0=[0.0, 0.0, 1.0e-30])
+    f2 = ggcmpy.tracing.emfields.uniform_cxx(
+        E_0=[E0, 0.0, 0.0], B_0=[0.0, 0.0, 1.0e-30]
+    )
+    fields = ggcmpy.tracing.emfields.linear_in_time_cxx(f1, f2, 0.0, T)
+    boris = pusher(fields, q=q, m=m)
+    prts0 = pd.DataFrame(
+        [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]],
+        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz"],
+    )
+    prts, _ = boris.integrate(prts0, t_final=T, dt_max=1.0e-3)
+    expected = (q / m) * E0 * T / (2.0 * ggcmpy.constants.c)
+    assert prts.ux.iloc[0] == pytest.approx(expected, rel=1e-6)
+
+
+def test_gc_drift_in_a_linearly_ramped_electric_field():
+    """E x B drift with E(t) = E0 t / T: y_gc(T) = -E0 T / (2 B0), from the origin"""
+    E0, T, B0 = 1.0e-3, 1.0, 1.0e-7
+    f1 = ggcmpy.tracing.emfields.uniform_cxx(B_0=[0.0, 0.0, B0])
+    f2 = ggcmpy.tracing.emfields.uniform_cxx(E_0=[E0, 0.0, 0.0], B_0=[0.0, 0.0, B0])
+    fields = ggcmpy.tracing.emfields.linear_in_time_cxx(f1, f2, 0.0, T)
+    gc = ggcmpy.tracing.integrator.gc_integrator(
+        fields,
+        q=-ggcmpy.constants.e,
+        m=ggcmpy.constants.m_e,
+        scale_B=1.0,
+        scale_E=1.0,
+        scale_r=1.0,
+    )
+    gcs = pd.DataFrame(
+        [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]],
+        columns=["id", "time", "x_gc", "y_gc", "z_gc", "u_par", "mu"],
+    )
+    final, _ = gc.integrate(gcs, T)
+    # the drift is E x B / B^2 with the instantaneous E, so it is exact here;
+    # the polarization drift, which the GCA omits, is small for slow changes
+    assert final.y_gc.iloc[0] == pytest.approx(-E0 * T / (2.0 * B0), rel=1e-3)
