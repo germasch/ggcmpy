@@ -330,7 +330,9 @@ NB_MODULE(_openggcm, m)
   // ------------------------------------------------------------------
   // events; __call__ returns the state code as an int, so it compares with
   // ggcmpy.tracing.common.state
-  nb::class_<box_event>(tracing, "box_event")
+  nb::class_<event>(tracing, "event");
+
+  nb::class_<box_event, event>(tracing, "box_event")
       .def(nb::new_(
                [](nb_ndarray_type<const double> lower,
                   nb_ndarray_type<const double> upper)
@@ -341,7 +343,7 @@ NB_MODULE(_openggcm, m)
           [](const box_event &self, double t, nb_ndarray_type<const double> r)
           { return static_cast<int>(self(t, to_double3(r))); }, "t"_a, "r"_a);
 
-  nb::class_<radius_event>(tracing, "radius_event")
+  nb::class_<radius_event, event>(tracing, "radius_event")
       .def(nb::new_([](double radius) { return new radius_event(radius); }),
            "radius"_a)
       .def(
@@ -361,5 +363,6 @@ NB_MODULE(_openggcm, m)
       .def("push", &boris::push, "prts"_a, "t_final"_a = nb::none(),
            "max_steps"_a = nb::none(), "dt_max"_a = nb::none(),
            "dt_max_gyro"_a = 0.1, "snapshot_interval_steps"_a = nb::none(),
-           "snapshot_on_equator_crossing"_a = false);
+           "snapshot_on_equator_crossing"_a = false,
+           "event"_a.none() = nb::none());
 }

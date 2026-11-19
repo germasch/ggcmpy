@@ -4,7 +4,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ggcmpy.tracing.boris_push import boris_push_python
+from ggcmpy import constants
+from ggcmpy.tracing import emfields
+from ggcmpy.tracing.boris_push import boris_push_cxx, boris_push_python
 from ggcmpy.tracing.common import state
 from ggcmpy.tracing.events import (
     box_event_cxx,
@@ -112,3 +114,47 @@ def test_boris_radius_event_stops_inside_radius(radius_cls):
 
     assert out.loc[0, "state"] == state.INSIDE_RADIUS
     assert out.loc[0, "x"] == 1.0
+
+
+def _cxx_pusher() -> boris_push_cxx:
+    fields = emfields.uniform_cxx(B_0=np.array([0.0, 0.0, 1.0e-6]))
+    return boris_push_cxx(fields, constants.e, constants.m_e)
+
+
+def test_boris_cxx_box_event_stops_at_start():
+    # The first step moves the particle far outside the box, so it stops at its start.
+    prts_df = _one_particle([0.0, 0.0, 0.0], [0.5, 0.0, 0.0])
+    box = box_event_cxx(np.array([-1.0, -1.0, -1.0]), np.array([1.0, 1.0, 1.0]))
+    out, _ = _cxx_pusher().push(
+        prts_df, t_final=1e6, max_steps=1000, dt_max=1e-3, event=box
+    )
+
+    assert out.loc[0, "state"] == state.OUT_OF_BOUNDS
+    assert out.loc[0, "x"] == 0.0
+
+
+def test_boris_cxx_radius_event_stops_inside_radius():
+    # Starts inside the radius, so the event fires before the first step.
+    prts_df = _one_particle([1.0, 0.0, 0.0], [0.5, 0.0, 0.0])
+    out, _ = _cxx_pusher().push(
+        prts_df,
+        t_final=1e6,
+        max_steps=1000,
+        dt_max=1e-3,
+        event=radius_event_cxx(2.0),
+    )
+
+    assert out.loc[0, "state"] == state.INSIDE_RADIUS
+    assert out.loc[0, "x"] == 1.0
+
+
+def test_boris_cxx_rejects_python_event():
+    prts_df = _one_particle([1.0, 0.0, 0.0], [0.5, 0.0, 0.0])
+    with pytest.raises(TypeError):
+        _cxx_pusher().push(
+            prts_df,
+            t_final=1e6,
+            max_steps=1000,
+            dt_max=1e-3,
+            event=radius_event_python(2.0),
+        )
