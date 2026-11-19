@@ -11,6 +11,7 @@ import pandas as pd
 
 from ggcmpy import _openggcm, constants  # type: ignore[attr-defined]
 from ggcmpy.tracing import emfields
+from ggcmpy.tracing.common import state
 
 # pylint: disable=C0103,I1101
 
@@ -65,6 +66,8 @@ class boris_push_python:
         assert t_final is not None or max_steps is not None
 
         prts_df = prts_df.copy()  # don't modify input
+        if "state" not in prts_df:
+            prts_df["state"] = np.full(len(prts_df), state.VALID, dtype=int)
         snapshots = []
 
         for n in range(len(prts_df)):
@@ -101,6 +104,7 @@ class boris_push_python:
                 u_new = self.push_u(u_prev, E, B, qprime * dt)
                 x_new = self.push_x(x_half, u_new, 0.5 * dt)
                 if not (np.all(np.isfinite(x_new)) and np.all(np.isfinite(u_new))):
+                    prts_df.loc[n, "state"] = state.FIELD_INVALID
                     break
 
                 prts_df.loc[n, ["x", "y", "z"]] = x_new

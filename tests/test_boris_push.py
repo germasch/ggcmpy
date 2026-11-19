@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 
 from ggcmpy.tracing.boris_push import boris_push_python
+from ggcmpy.tracing.common import state
 
 
 class wall_fields:
@@ -42,3 +43,4 @@ def test_boris_python_stops_at_nan_field():
     assert np.all(np.isfinite(out[["x", "y", "z", "ux", "uy", "uz"]].to_numpy()))
     assert out["time"].to_numpy(dtype=float)[0] < 1e6
     assert out["x"].to_numpy(dtype=float)[0] <= 1.0
+    assert out["state"].to_numpy()[0] == state.FIELD_INVALID
