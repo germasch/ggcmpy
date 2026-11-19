@@ -91,6 +91,9 @@ namespace interpolate
 
 constexpr double NaN = std::numeric_limits<double>::quiet_NaN();
 
+// Index returned for a position outside the grid.
+constexpr std::size_t out_of_bounds = std::size_t(-1);
+
 template <typename Container> class cic_weights
 {
 public:
@@ -102,7 +105,7 @@ public:
     std::size_t i = std::distance(crd_.data(), it) - 1;
     if (i >= crd_.size() - 1)
     {
-      return {std::size_t(-1), {NaN, NaN}};
+      return {out_of_bounds, {NaN, NaN}};
     }
     double w1 = (x - crd_(i)) / (crd_(i + 1) - crd_(i));
     double w0 = 1.0 - w1;
@@ -139,14 +142,13 @@ public:
   tsc_stencil with_derivatives(double x) const
   {
     constexpr double nan = std::numeric_limits<double>::quiet_NaN();
-    const tsc_stencil outside{
-        std::size_t(-1), {nan, nan, nan}, {nan, nan, nan}};
+    const tsc_stencil missing{out_of_bounds, {nan, nan, nan}, {nan, nan, nan}};
 
     auto it = std::lower_bound(crd_.data(), crd_.data() + crd_.size(), x);
     auto i = std::distance(crd_.data(), it) - 1;
     if (i < 0 || i >= crd_.size() - 1)
     {
-      return outside;
+      return missing;
     }
     assert(crd_(i) < x && x <= crd_(i + 1));
     double dx_cell = crd_(i + 1) - crd_(i);
@@ -159,7 +161,7 @@ public:
 
     if (i < 1 || i >= crd_.size() - 1)
     {
-      return outside;
+      return missing;
     }
 
     double wm = 0.5 * sqr(0.5 - h);
@@ -235,6 +237,11 @@ private:
     auto [ix, wx] = interpolate::cic_weights(x)(r(0));
     auto [iy, wy] = interpolate::cic_weights(y)(r(1));
     auto [iz, wz] = interpolate::cic_weights(z)(r(2));
+    if (ix == interpolate::out_of_bounds || iy == interpolate::out_of_bounds ||
+        iz == interpolate::out_of_bounds)
+    {
+      return interpolate::NaN;
+    }
 
     return (f(ix + 0, iy + 0, iz + 0) * wx[0] * wy[0] * wz[0] +
             f(ix + 1, iy + 0, iz + 0) * wx[1] * wy[0] * wz[0] +
@@ -298,6 +305,11 @@ private:
     auto [ix, wx] = interpolate::tsc_weights(x)(r(0));
     auto [iy, wy] = interpolate::tsc_weights(y)(r(1));
     auto [iz, wz] = interpolate::tsc_weights(z)(r(2));
+    if (ix == interpolate::out_of_bounds || iy == interpolate::out_of_bounds ||
+        iz == interpolate::out_of_bounds)
+    {
+      return interpolate::NaN;
+    }
 
     return (f(ix + 0, iy + 0, iz + 0) * wx[0] * wy[0] * wz[0] +
             f(ix + 1, iy + 0, iz + 0) * wx[1] * wy[0] * wz[0] +
@@ -337,8 +349,9 @@ private:
     auto sx = interpolate::tsc_weights(x).with_derivatives(r(0));
     auto sy = interpolate::tsc_weights(y).with_derivatives(r(1));
     auto sz = interpolate::tsc_weights(z).with_derivatives(r(2));
-    const std::size_t outside = std::size_t(-1);
-    if (sx.i == outside || sy.i == outside || sz.i == outside)
+    if (sx.i == interpolate::out_of_bounds ||
+        sy.i == interpolate::out_of_bounds ||
+        sz.i == interpolate::out_of_bounds)
     {
       return {nan, nan, nan};
     }

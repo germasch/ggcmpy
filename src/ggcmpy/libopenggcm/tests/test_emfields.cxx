@@ -29,14 +29,14 @@ TEST(interpolate, cic_weights)
 
   {
     auto [i, w] = weights(.5);
-    EXPECT_EQ(i, std::size_t(-1));
+    EXPECT_EQ(i, interpolate::out_of_bounds);
     EXPECT_TRUE(std::isnan(w[0]));
     EXPECT_TRUE(std::isnan(w[1]));
   }
 
   {
     auto [i, w] = weights(4.5);
-    EXPECT_EQ(i, std::size_t(-1));
+    EXPECT_EQ(i, interpolate::out_of_bounds);
     EXPECT_TRUE(std::isnan(w[0]));
     EXPECT_TRUE(std::isnan(w[1]));
   }
@@ -65,7 +65,7 @@ TEST(interpolate, tsc_weights)
 
   {
     auto [i, w] = weights(1.2);
-    EXPECT_EQ(i, std::size_t(-1));
+    EXPECT_EQ(i, interpolate::out_of_bounds);
     EXPECT_TRUE(std::isnan(w[0]));
     EXPECT_TRUE(std::isnan(w[1]));
     EXPECT_TRUE(std::isnan(w[2]));
@@ -73,9 +73,35 @@ TEST(interpolate, tsc_weights)
 
   {
     auto [i, w] = weights(2.8);
-    EXPECT_EQ(i, std::size_t(-1));
+    EXPECT_EQ(i, interpolate::out_of_bounds);
     EXPECT_TRUE(std::isnan(w[0]));
     EXPECT_TRUE(std::isnan(w[1]));
     EXPECT_TRUE(std::isnan(w[2]));
+  }
+}
+
+TEST(EmfieldsTest, OutsideDomainIsNaN)
+{
+  using array1d = xt::xtensor<double, 1>;
+  using array3d = xt::xtensor<double, 3>;
+  array1d x = {0.0, 1.0, 2.0, 3.0};
+  array3d f = xt::ones<double>({4, 4, 4});
+
+  emfields_yee_cic<array1d, array3d> cic(f, f, f, f, f, f, x, x, x, x, x, x);
+  emfields_yee_tsc<array1d, array3d> tsc(f, f, f, f, f, f, x, x, x, x, x, x);
+
+  double3 inside = {1.5, 1.5, 1.5};
+  double3 below = {-0.5, 1.5, 1.5};
+  double3 above = {3.5, 1.5, 1.5};
+
+  EXPECT_NEAR(cic.B(inside)[0], 1.0, 1e-10);
+  EXPECT_NEAR(tsc.B(inside)[0], 1.0, 1e-10);
+
+  for (const auto &r : {below, above})
+  {
+    EXPECT_TRUE(std::isnan(cic.E(r)[0]));
+    EXPECT_TRUE(std::isnan(cic.B(r)[0]));
+    EXPECT_TRUE(std::isnan(tsc.E(r)[0]));
+    EXPECT_TRUE(std::isnan(tsc.B(r)[0]));
   }
 }
