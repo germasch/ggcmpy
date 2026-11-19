@@ -6,8 +6,8 @@ and guiding-center integrators. The C++ state_type uses the same values.
 
 An event is a callable event(t, r) -> state, with r the position in the same units
 as the particle positions (not scaled by scale_r). Any result other than VALID stops
-the particle, and that result becomes its state. The events are box_event and
-radius_event, implemented in C++ (openggcm/tracing/events.hxx).
+the particle, and that result becomes its state. The events are in events.py, with
+C++ versions in openggcm/tracing/events.hxx.
 """
 
 from __future__ import annotations

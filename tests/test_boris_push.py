@@ -2,10 +2,16 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
-from ggcmpy import _openggcm  # type: ignore[attr-defined]
 from ggcmpy.tracing.boris_push import boris_push_python
 from ggcmpy.tracing.common import state
+from ggcmpy.tracing.events import (
+    box_event_cxx,
+    box_event_python,
+    radius_event_cxx,
+    radius_event_python,
+)
 
 
 class wall_fields:
@@ -72,13 +78,12 @@ def _one_particle(x: list[float], u: list[float]) -> pd.DataFrame:
     )
 
 
-def test_boris_python_box_event_stops_at_start():
+@pytest.mark.parametrize("box_cls", [box_event_python, box_event_cxx])
+def test_boris_box_event_stops_at_start(box_cls):
     pusher = boris_push_python(uniform_fields())
     # The first step moves the particle far outside the box, so it stops at its start.
     prts_df = _one_particle([0.0, 0.0, 0.0], [0.5, 0.0, 0.0])
-    box = _openggcm.tracing.box_event(
-        np.array([-1.0, -1.0, -1.0]), np.array([1.0, 1.0, 1.0])
-    )
+    box = box_cls(np.array([-1.0, -1.0, -1.0]), np.array([1.0, 1.0, 1.0]))
     out, _ = pusher.push(
         prts_df,
         t_final=1e6,
@@ -92,7 +97,8 @@ def test_boris_python_box_event_stops_at_start():
     assert out.loc[0, "time"] == 0.0
 
 
-def test_boris_python_radius_event_stops_inside_radius():
+@pytest.mark.parametrize("radius_cls", [radius_event_python, radius_event_cxx])
+def test_boris_radius_event_stops_inside_radius(radius_cls):
     pusher = boris_push_python(uniform_fields())
     # Starts inside the radius, so the event fires before the first step.
     prts_df = _one_particle([1.0, 0.0, 0.0], [0.5, 0.0, 0.0])
@@ -101,7 +107,7 @@ def test_boris_python_radius_event_stops_inside_radius():
         t_final=1e6,
         max_steps=1000,
         dt_max=1e-3,
-        events=[_openggcm.tracing.radius_event(2.0)],
+        events=[radius_cls(2.0)],
     )
 
     assert out.loc[0, "state"] == state.INSIDE_RADIUS
