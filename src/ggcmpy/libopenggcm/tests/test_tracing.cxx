@@ -5,6 +5,7 @@
 
 #include <openggcm/emfields.hxx>
 #include <openggcm/tracing/boris.hxx>
+#include <openggcm/tracing/events.hxx>
 #include <openggcm/tracing/particle.hxx>
 
 using namespace openggcm;
@@ -54,4 +55,24 @@ TEST(tracing, boris_stops_at_nan_field)
   EXPECT_TRUE(std::isfinite(prts.r(0)[0]));
   EXPECT_LE(prts.r(0)[0], 1.0);
   EXPECT_EQ(prts.state(0), tracing::state_type::FIELD_INVALID);
+}
+
+TEST(tracing, box_event)
+{
+  tracing::box_event box(double3{-1.0, -1.0, -1.0}, double3{1.0, 1.0, 1.0});
+
+  EXPECT_EQ(box(0.0, double3{0.0, 0.0, 0.0}), tracing::state_type::VALID);
+  // the box is inclusive at its edges
+  EXPECT_EQ(box(0.0, double3{1.0, -1.0, 1.0}), tracing::state_type::VALID);
+  EXPECT_EQ(box(0.0, double3{1.5, 0.0, 0.0}),
+            tracing::state_type::OUT_OF_BOUNDS);
+}
+
+TEST(tracing, radius_event)
+{
+  tracing::radius_event radius(2.0);
+
+  EXPECT_EQ(radius(0.0, double3{3.0, 0.0, 0.0}), tracing::state_type::VALID);
+  EXPECT_EQ(radius(0.0, double3{0.0, 1.0, 0.0}),
+            tracing::state_type::INSIDE_RADIUS);
 }

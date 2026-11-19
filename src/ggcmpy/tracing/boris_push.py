@@ -18,13 +18,13 @@ from ggcmpy.tracing.common import Event, state
 # pylint: disable=C0103,I1101
 
 
-def _first_event(events: Sequence[Event], t: float, r: np.ndarray) -> state:
-    """State of the first event that stops the particle at (t, r), else VALID."""
+def _first_event(events: Sequence[Event], t: float, r: np.ndarray) -> int:
+    """State code of the first event that stops the particle at (t, r), else VALID."""
     for event in events:
         code = event(t, r)
         if code != state.VALID:
             return code
-    return state.VALID
+    return int(state.VALID)
 
 
 class boris_push_python:

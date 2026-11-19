@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from ggcmpy import _openggcm  # type: ignore[attr-defined]
 from ggcmpy.tracing.boris_push import boris_push_python
 from ggcmpy.tracing.common import state
 
@@ -72,17 +73,18 @@ def _one_particle(x: list[float], u: list[float]) -> pd.DataFrame:
 
 
 def test_boris_python_box_event_stops_at_start():
-    from ggcmpy.tracing.common import box_event
-
     pusher = boris_push_python(uniform_fields())
     # The first step moves the particle far outside the box, so it stops at its start.
     prts_df = _one_particle([0.0, 0.0, 0.0], [0.5, 0.0, 0.0])
+    box = _openggcm.tracing.box_event(
+        np.array([-1.0, -1.0, -1.0]), np.array([1.0, 1.0, 1.0])
+    )
     out, _ = pusher.push(
         prts_df,
         t_final=1e6,
         max_steps=1000,
         dt_max=1e-3,
-        events=[box_event([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0])],
+        events=[box],
     )
 
     assert out.loc[0, "state"] == state.OUT_OF_BOUNDS
@@ -91,8 +93,6 @@ def test_boris_python_box_event_stops_at_start():
 
 
 def test_boris_python_radius_event_stops_inside_radius():
-    from ggcmpy.tracing.common import radius_event
-
     pusher = boris_push_python(uniform_fields())
     # Starts inside the radius, so the event fires before the first step.
     prts_df = _one_particle([1.0, 0.0, 0.0], [0.5, 0.0, 0.0])
@@ -101,7 +101,7 @@ def test_boris_python_radius_event_stops_inside_radius():
         t_final=1e6,
         max_steps=1000,
         dt_max=1e-3,
-        events=[radius_event(2.0)],
+        events=[_openggcm.tracing.radius_event(2.0)],
     )
 
     assert out.loc[0, "state"] == state.INSIDE_RADIUS

@@ -8,6 +8,7 @@
 
 #include <openggcm/emfields.hxx>
 #include <openggcm/tracing/boris.hxx>
+#include <openggcm/tracing/events.hxx>
 #include <openggcm/tracing/particle.hxx>
 
 #include <nanobind/stl/detail/nb_array.h>
@@ -209,6 +210,17 @@ jb_to_numpy(const double33 &J)
   return nb::ndarray<nb::numpy, double, nb::ndim<2>>(data, {3, 3}, owner);
 }
 
+// Converts a length-3 array (a position or vector) to double3
+double3 to_double3(nb_ndarray_type<const double> a)
+{
+  auto v = xt_adapt_ndarray(a);
+  if (v.shape(0) != 3)
+  {
+    throw std::invalid_argument("expected an array of length 3");
+  }
+  return double3{v(0), v(1), v(2)};
+}
+
 NB_MODULE(_openggcm, m)
 {
   m.def("xt_fixed_from_python",
@@ -314,6 +326,30 @@ NB_MODULE(_openggcm, m)
       .def_prop_ro("r", [](particles &p) { return p.r(); })
       .def_prop_ro("u", [](particles &p) { return p.u(); })
       .def("to_tuple", &particles::to_tuple);
+
+  // ------------------------------------------------------------------
+  // events; __call__ returns the state code as an int, so it compares with
+  // ggcmpy.tracing.common.state
+  nb::class_<box_event>(tracing, "box_event")
+      .def(nb::new_(
+               [](nb_ndarray_type<const double> lower,
+                  nb_ndarray_type<const double> upper)
+               { return new box_event(to_double3(lower), to_double3(upper)); }),
+           "lower"_a, "upper"_a)
+      .def(
+          "__call__",
+          [](const box_event &self, double t, nb_ndarray_type<const double> r)
+          { return static_cast<int>(self(t, to_double3(r))); }, "t"_a, "r"_a);
+
+  nb::class_<radius_event>(tracing, "radius_event")
+      .def(nb::new_([](double radius) { return new radius_event(radius); }),
+           "radius"_a)
+      .def(
+          "__call__",
+          [](const radius_event &self, double t,
+             nb_ndarray_type<const double> r)
+          { return static_cast<int>(self(t, to_double3(r))); },
+          "t"_a, "r"_a);
 
   // ------------------------------------------------------------------
   // boris

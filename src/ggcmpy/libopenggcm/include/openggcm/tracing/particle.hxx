@@ -23,6 +23,8 @@ enum class state_type : std::int32_t
   FIELD_INVALID = 1, // B or E is not finite: left the domain
   GCA_VIOLATED = 2,  // |E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max
   SOLVER_FAILED = 3, // the ODE solver failed
+  OUT_OF_BOUNDS = 4, // outside the box of a box_event
+  INSIDE_RADIUS = 5, // |r| < R, for a radius_event
 };
 
 class particles

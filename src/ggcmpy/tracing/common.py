@@ -1,12 +1,13 @@
 """
 common.py
 
-State codes of test particles, and stopping events, shared by the Boris and
-guiding-center integrators. The C++ state_type uses the same values.
+State codes of test particles, and the type of stopping events, shared by the Boris
+and guiding-center integrators. The C++ state_type uses the same values.
 
 An event is a callable event(t, r) -> state, with r the position in the same units
 as the particle positions (not scaled by scale_r). Any result other than VALID stops
-the particle, and that result becomes its state.
+the particle, and that result becomes its state. The events are box_event and
+radius_event, implemented in C++ (openggcm/tracing/events.hxx).
 """
 
 from __future__ import annotations
@@ -30,25 +31,4 @@ class state(IntEnum):
     INSIDE_RADIUS = 5  # |r| < R, for a radius_event
 
 
-Event = Callable[[float, np.ndarray], state]
-
-
-def box_event(lower, upper) -> Event:
-    """Event that returns OUT_OF_BOUNDS when r is outside the box [lower, upper]."""
-    lo = np.asarray(lower, dtype=float)
-    hi = np.asarray(upper, dtype=float)
-
-    def event(t: float, r: np.ndarray) -> state:  # noqa: ARG001 pylint: disable=unused-argument
-        inside = bool(np.all(lo <= r) and np.all(r <= hi))
-        return state.VALID if inside else state.OUT_OF_BOUNDS
-
-    return event
-
-
-def radius_event(radius: float) -> Event:
-    """Event that returns INSIDE_RADIUS when |r| < radius."""
-
-    def event(t: float, r: np.ndarray) -> state:  # noqa: ARG001 pylint: disable=unused-argument
-        return state.VALID if np.linalg.norm(r) >= radius else state.INSIDE_RADIUS
-
-    return event
+Event = Callable[[float, np.ndarray], int]
