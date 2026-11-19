@@ -61,12 +61,13 @@ def test_trace_one_frame_passes_options_and_traces_to_next_frame(sim):
     assert 1.0 <= prts0.time.iloc[0] < 1.001
 
 
-def test_trace_one_frame_snapshots_convert_to_guiding_centers(sim):
-    """the caller converts the particle snapshots to guiding centers"""
+def test_to_gc_converts_snapshots_with_the_current_frame(sim):
+    """to_gc uses the simulation's q, m and scales, and the fields of the current frame"""
     _, snaps = sim.trace_one_frame(
         make_prts(), frame=0, snapshot_on_equator_crossing=True
     )
-    gcs = guiding_center.to_guiding_center(
+    gcs = sim.to_gc(snaps)
+    expected = guiding_center.to_guiding_center(
         snaps,
         sim.q,
         sim.m,
@@ -76,6 +77,7 @@ def test_trace_one_frame_snapshots_convert_to_guiding_centers(sim):
         scale_r=sim.scale_r,
     )
     assert {"x_gc", "y_gc", "z_gc", "u_par", "mu"} <= set(gcs.columns)
+    pd.testing.assert_frame_equal(gcs, expected)
 
 
 def test_trace_one_frame_integrator_defaults_record_no_snapshots(sim):

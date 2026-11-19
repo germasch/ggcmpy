@@ -15,7 +15,7 @@ import pandas as pd
 import xarray as xr
 
 from ggcmpy import _openggcm, constants  # type: ignore[attr-defined]
-from ggcmpy.tracing import emfields, integrator
+from ggcmpy.tracing import emfields, guiding_center, integrator
 
 
 class TraceSimulation:
@@ -35,8 +35,10 @@ class TraceSimulation:
             next frame). Keyword arguments go to boris_cxx.integrate unchanged, e.g.
             snapshot_interval_steps, snapshot_on_equator_crossing or max_steps; the
             integrator's own defaults apply to the rest. Returns (final_state,
-            snapshots) as particle DataFrames; convert with
-            guiding_center.to_guiding_center if needed.
+            snapshots) as particle DataFrames.
+
+        to_gc(prts):
+            Converts particles to guiding centers, with the fields of the current frame.
     """
 
     def __init__(
@@ -102,3 +104,18 @@ class TraceSimulation:
                 1, "s"
             )
         return self.boris.integrate(prts0, t_final=t_final, **kwargs)
+
+    def to_gc(self, prts: pd.DataFrame) -> pd.DataFrame:
+        """
+        Convert particles to guiding centers, using the fields of the current frame
+        (set by the last trace_one_frame or set_frame).
+        """
+        return guiding_center.to_guiding_center(
+            prts,
+            self.q,
+            self.m,
+            self.fields,
+            scale_B=self.scale_B,
+            scale_E=self.scale_E,
+            scale_r=self.scale_r,
+        )
