@@ -126,7 +126,7 @@ def test_boris_cxx_box_event_stops_at_start():
     prts_df = _one_particle([0.0, 0.0, 0.0], [0.5, 0.0, 0.0])
     box = box_event_cxx(np.array([-1.0, -1.0, -1.0]), np.array([1.0, 1.0, 1.0]))
     out, _ = _cxx_pusher().push(
-        prts_df, t_final=1e6, max_steps=1000, dt_max=1e-3, event=box
+        prts_df, t_final=1e6, max_steps=1000, dt_max=1e-3, events=[box]
     )
 
     assert out.loc[0, "state"] == state.OUT_OF_BOUNDS
@@ -141,7 +141,7 @@ def test_boris_cxx_radius_event_stops_inside_radius():
         t_final=1e6,
         max_steps=1000,
         dt_max=1e-3,
-        event=radius_event_cxx(2.0),
+        events=[radius_event_cxx(2.0)],
     )
 
     assert out.loc[0, "state"] == state.INSIDE_RADIUS
@@ -156,5 +156,22 @@ def test_boris_cxx_rejects_python_event():
             t_final=1e6,
             max_steps=1000,
             dt_max=1e-3,
-            event=radius_event_python(2.0),
+            events=[radius_event_python(2.0)],
         )
+
+
+def test_boris_cxx_second_event_fires():
+    # The box is large enough to be valid, so the radius event (second) stops the particle.
+    prts_df = _one_particle([1.0, 0.0, 0.0], [0.5, 0.0, 0.0])
+    big_box = box_event_cxx(
+        np.array([-10.0, -10.0, -10.0]), np.array([10.0, 10.0, 10.0])
+    )
+    out, _ = _cxx_pusher().push(
+        prts_df,
+        t_final=1e6,
+        max_steps=1000,
+        dt_max=1e-3,
+        events=[big_box, radius_event_cxx(2.0)],
+    )
+
+    assert out.loc[0, "state"] == state.INSIDE_RADIUS

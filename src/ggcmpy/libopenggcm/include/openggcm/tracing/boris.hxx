@@ -70,7 +70,7 @@ public:
                  std::optional<int> max_steps, std::optional<double> dt_max,
                  double dt_max_gyro, std::optional<int> snapshot_interval_steps,
                  bool snapshot_on_equator_crossing,
-                 const event *ev = nullptr) const
+                 const std::vector<std::unique_ptr<event>> &events = {}) const
   {
     double qprime = 0.5 * q_ / m_;
 
@@ -88,14 +88,11 @@ public:
       double3 x = prts.r(n);
       double3 u = prts.u(n);
       state_type s = prts.state(n);
-      if (ev != nullptr)
+      state_type code = first_event(events, t, x);
+      if (code != state_type::VALID)
       {
-        state_type code = (*ev)(t, x);
-        if (code != state_type::VALID)
-        {
-          prts.state(n) = code;
-          continue;
-        }
+        prts.state(n) = code;
+        continue;
       }
       while (true)
       {
@@ -141,14 +138,11 @@ public:
           s = state_type::FIELD_INVALID;
           break;
         }
-        if (ev != nullptr)
+        code = first_event(events, t + dt, x_new);
+        if (code != state_type::VALID)
         {
-          state_type code = (*ev)(t + dt, x_new);
-          if (code != state_type::VALID)
-          {
-            s = code;
-            break;
-          }
+          s = code;
+          break;
         }
         x = x_new;
         u = u_new;

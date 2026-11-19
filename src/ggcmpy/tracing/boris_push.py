@@ -262,7 +262,7 @@ class boris_push_cxx(_openggcm.tracing.boris):  # type: ignore[misc]
         max_steps: int | None = None,
         dt_max: float | None = None,
         dt_max_gyro: float = 0.1,
-        event: _openggcm.tracing.event | None = None,
+        events: Sequence[_openggcm.tracing.event] = (),
         **kwargs,
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """
@@ -274,8 +274,9 @@ class boris_push_cxx(_openggcm.tracing.boris):  # type: ignore[misc]
             max_steps (int | None): Maximum number of steps to take.
             dt_max (float | None): Maximum time step for the integration.
             dt_max_gyro (float): Maximum time step as fraction of the gyroperiod.
-            event (C++ event | None): A single event from ggcmpy.tracing.events, C++ only
-                (the *_cxx events). Python events are not accepted here.
+            events (Sequence of C++ events): Events from ggcmpy.tracing.events, the *_cxx
+                ones only. Python events are rejected. Each is copied, so the caller's
+                objects are not referenced after the call.
             snapshot_interval_steps (int | None): Interval between snapshots.
         """
         prts = particles_cxx_from_pandas(prts_df)
@@ -286,7 +287,7 @@ class boris_push_cxx(_openggcm.tracing.boris):  # type: ignore[misc]
             max_steps=max_steps,
             dt_max=dt_max,
             dt_max_gyro=dt_max_gyro,
-            event=event,
+            events=tuple(events),
             **kwargs,
         )
 

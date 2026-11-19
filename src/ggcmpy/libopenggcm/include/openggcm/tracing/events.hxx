@@ -5,6 +5,8 @@
 
 #include <cmath>
 #include <cstddef>
+#include <memory>
+#include <vector>
 
 namespace openggcm
 {
@@ -14,11 +16,15 @@ namespace tracing
 // An event stops a particle at the first position where it returns anything
 // other than VALID, and that value becomes the particle's state. Positions are
 // in the units of the particle positions (not scaled by scale_r).
+//
+// Events are owned by value through clone(), so a list of events does not
+// depend on the lifetime of the objects it was built from.
 class event
 {
 public:
   virtual ~event() = default;
   virtual state_type operator()(double t, const double3 &r) const = 0;
+  virtual std::unique_ptr<event> clone() const = 0;
 };
 
 // OUT_OF_BOUNDS when r is outside the box [lower, upper] (inclusive).
@@ -42,6 +48,11 @@ public:
     return state_type::VALID;
   }
 
+  std::unique_ptr<event> clone() const override
+  {
+    return std::make_unique<box_event>(*this);
+  }
+
 private:
   double3 lower_, upper_;
 };
@@ -58,9 +69,29 @@ public:
                                           : state_type::INSIDE_RADIUS;
   }
 
+  std::unique_ptr<event> clone() const override
+  {
+    return std::make_unique<radius_event>(*this);
+  }
+
 private:
   double radius_;
 };
+
+// State of the first event that stops a particle at (t, r), else VALID.
+inline state_type first_event(const std::vector<std::unique_ptr<event>> &events,
+                              double t, const double3 &r)
+{
+  for (const auto &ev : events)
+  {
+    state_type code = (*ev)(t, r);
+    if (code != state_type::VALID)
+    {
+      return code;
+    }
+  }
+  return state_type::VALID;
+}
 
 } // namespace tracing
 } // namespace openggcm

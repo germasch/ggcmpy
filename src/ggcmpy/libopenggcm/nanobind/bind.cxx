@@ -360,9 +360,33 @@ NB_MODULE(_openggcm, m)
            "emfields"_a, "q"_a, "m"_a, "scale_B"_a = 1.0, "scale_E"_a = 1.0,
            "scale_r"_a = 1.0)
       .def("__repr__", &boris::repr)
-      .def("push", &boris::push, "prts"_a, "t_final"_a = nb::none(),
-           "max_steps"_a = nb::none(), "dt_max"_a = nb::none(),
-           "dt_max_gyro"_a = 0.1, "snapshot_interval_steps"_a = nb::none(),
-           "snapshot_on_equator_crossing"_a = false,
-           "event"_a.none() = nb::none());
+      .def(
+          "push",
+          [](const boris &self, particles &prts, std::optional<double> t_final,
+             std::optional<int> max_steps, std::optional<double> dt_max,
+             double dt_max_gyro, std::optional<int> snapshot_interval_steps,
+             bool snapshot_on_equator_crossing, nb::iterable events)
+          {
+            // Copy each event, so the push does not depend on the Python
+            // objects
+            std::vector<std::unique_ptr<event>> owned;
+            for (nb::handle h : events)
+            {
+              const event *ev = nullptr;
+              if (!nb::try_cast(h, ev))
+              {
+                throw nb::type_error(
+                    "boris.push: events must be C++ events (the *_cxx ones)");
+              }
+              owned.push_back(ev->clone());
+            }
+            return self.push(prts, t_final, max_steps, dt_max, dt_max_gyro,
+                             snapshot_interval_steps,
+                             snapshot_on_equator_crossing, owned);
+          },
+          "prts"_a, "t_final"_a = nb::none(), "max_steps"_a = nb::none(),
+          "dt_max"_a = nb::none(), "dt_max_gyro"_a = 0.1,
+          "snapshot_interval_steps"_a = nb::none(),
+          "snapshot_on_equator_crossing"_a = false,
+          "events"_a = nb::make_tuple());
 }
