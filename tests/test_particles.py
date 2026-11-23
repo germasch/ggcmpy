@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import pandas as pd
 
-from ggcmpy.tracing.boris_push import particles_cxx_from_pandas, particles_cxx_to_pandas
 from ggcmpy.tracing.common import state
+from ggcmpy.tracing.integrator import (
+    particles_cxx_from_pandas,
+    particles_cxx_to_pandas,
+)
 
 
 def test_particles_cxx():

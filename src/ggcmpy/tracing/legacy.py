@@ -119,8 +119,8 @@ class BorisIntegratorBase:
     def integrate(
         self, x0, u0, t_final, dt_max=1.0, dt_max_gyro=0.1
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
-        integrator_boris: integrator.boris_base = self._integrator_boris_cls(
-            self._fields, self._q, self._m
+        integrator_boris: integrator.boris_python | integrator.boris_cxx = (
+            self._integrator_boris_cls(self._fields, self._q, self._m)
         )
 
         prts_df = pd.DataFrame(
