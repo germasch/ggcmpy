@@ -8,6 +8,7 @@ from numpy.typing import ArrayLike
 
 import ggcmpy.constants
 import ggcmpy.tracing
+from ggcmpy.tracing.common import make_state
 
 R_E = ggcmpy.constants.radius_earth
 m_E = ggcmpy.constants.dipole_moment_earth
@@ -244,8 +245,8 @@ def test_boris_in_a_linearly_ramped_field(pusher):
     fields = ggcmpy.tracing.emfields.linear_in_time_cxx(f1, f2, 0.0, T)
     boris = pusher(fields, q=q, m=m)
     prts0 = pd.DataFrame(
-        [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]],
-        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz"],
+        [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, make_state()]],
+        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz", "state"],
     )
     prts, _ = boris.integrate(prts0, t_final=T, dt_max=1.0e-3)
     expected = (q / m) * E0 * T / (2.0 * ggcmpy.constants.c)
@@ -267,8 +268,8 @@ def test_gc_drift_in_a_linearly_ramped_electric_field():
         scale_r=1.0,
     )
     gcs = pd.DataFrame(
-        [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]],
-        columns=["id", "time", "x", "y", "z", "u_par", "mu"],
+        [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, make_state(gca=True)]],
+        columns=["id", "time", "x", "y", "z", "u_par", "mu", "state"],
     )
     final, _ = gc.integrate(gcs, T)
     # the drift is E x B / B^2 with the instantaneous E, so it is exact here;

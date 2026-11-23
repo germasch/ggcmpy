@@ -25,6 +25,7 @@ from ggcmpy.tracing.common import (
     is_valid,
     make_state,
     mark_snapshot,
+    require_state,
     state,
 )
 
@@ -66,6 +67,7 @@ class boris_base:
         dt_max_gyro: float = 0.1,
         **kwargs,
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        require_state(prts_df, gca=False, who="boris.integrate")
         boris = self._boris_push_cls(
             self._fields,
             self._q,
@@ -286,7 +288,7 @@ class gc_integrator:
         the Boris pusher. A guiding center stops at the first event that is not VALID,
         with that state. The built-in FIELD_INVALID and GCA_VIOLATED stops apply as well.
 
-        gcs_df has columns id, time, x, y, z (the guiding-center position), u_par, mu, as returned by
+        gcs_df has columns id, time, x, y, z (the guiding-center position), u_par, mu, state (with the GCA bit set), as returned by
         guiding_center.to_guiding_center, in grid units. Returns (final_df,
         snapshots_df) in the same units, with a state column (state). Each
         particle stops at its first event: invalid field data, or a GCA violation
@@ -297,6 +299,7 @@ class gc_integrator:
         where z crosses zero. Unlike boris_*, the crossing is located exactly by
         the ODE solver, not interpolated within a step.
         """
+        require_state(gcs_df, gca=True, who="gc_integrator.integrate")
         finals = []
         snapshots = []
         for _, row in gcs_df.iterrows():

@@ -9,6 +9,7 @@ import pytest
 import ggcmpy.tracing
 from ggcmpy import constants
 from ggcmpy.tracing import emfields, integrator
+from ggcmpy.tracing.common import make_state
 
 R_E = constants.radius_earth  # [m]
 
@@ -23,9 +24,11 @@ def make_particle(
 
 
 def to_prts_df(particles: list[tuple[float, np.ndarray, np.ndarray]]) -> pd.DataFrame:
-    return pd.DataFrame(
+    df = pd.DataFrame(
         np.array(particles), columns=["id", "time", "x", "y", "z", "ux", "uy", "uz"]
     )
+    df["state"] = make_state()
+    return df
 
 
 def gyro_frequency(B: float, q: float, m: float, u: np.ndarray) -> float:

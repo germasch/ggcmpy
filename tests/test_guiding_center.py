@@ -5,6 +5,7 @@ import pandas as pd
 
 from ggcmpy import constants
 from ggcmpy.tracing import emfields, guiding_center, integrator
+from ggcmpy.tracing.common import make_state
 
 
 def test_guiding_center_uniform_gyration():
@@ -32,6 +33,7 @@ def test_guiding_center_uniform_gyration():
                 "ux": u0[0],
                 "uy": u0[1],
                 "uz": u0[2],
+                "state": make_state(),
             }
         ]
     )

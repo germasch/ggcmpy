@@ -13,6 +13,7 @@ from ggcmpy import (  # type: ignore[attr-defined]
     constants,
 )
 from ggcmpy.tracing import emfields, integrator
+from ggcmpy.tracing.common import make_state
 
 # pylint: disable=C0103,I1101
 
@@ -126,6 +127,7 @@ class BorisIntegratorBase:
             np.array([[0, 0.0, *x0, *u0]]),
             columns=["id", "time", "x", "y", "z", "ux", "uy", "uz"],
         )
+        prts_df["state"] = make_state()
 
         return integrator_boris.integrate(
             prts_df,

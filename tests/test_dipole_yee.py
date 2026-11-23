@@ -24,6 +24,7 @@ from ggcmpy.tracing import (
     guiding_center,
     integrator,
 )
+from ggcmpy.tracing.common import make_state
 
 R_E = 6.371e6  # m
 Q, M_E = -constants.e, constants.m_e
@@ -38,8 +39,8 @@ def seed_100keV() -> pd.DataFrame:
     v = constants.c * np.sqrt(1.0 - 1.0 / gamma**2)
     u = gamma * v / np.sqrt(2.0) / constants.c
     return pd.DataFrame(
-        [[0, 0.0, -5.0 * R_E, 0.0, 0.0, 0.0, u, u]],
-        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz"],
+        [[0, 0.0, -5.0 * R_E, 0.0, 0.0, 0.0, u, u, make_state()]],
+        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz", "state"],
     )
 
 

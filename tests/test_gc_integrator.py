@@ -7,7 +7,7 @@ from numpy.typing import ArrayLike
 
 from ggcmpy import constants
 from ggcmpy.tracing import guiding_center, integrator, state
-from ggcmpy.tracing.common import GCA
+from ggcmpy.tracing.common import GCA, make_state
 from ggcmpy.tracing.events import (
     box_event_cxx,
     box_event_python,
@@ -67,8 +67,8 @@ def make_prts_df(x0: np.ndarray, v0: np.ndarray, id: float = 0.0) -> pd.DataFram
     gamma = 1.0 / np.sqrt(1.0 - (np.linalg.norm(v0) / constants.c) ** 2)
     u0 = gamma * v0 / constants.c
     return pd.DataFrame(
-        [[id, 0.0, *x0, *u0]],
-        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz"],
+        [[id, 0.0, *x0, *u0, make_state()]],
+        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz", "state"],
     )
 
 

@@ -60,6 +60,21 @@ class state(IntEnum):
     SNAPSHOT_EQUATOR = 7 << INFO_SHIFT  # at a crossing of z = 0
 
 
+def require_state(df: Any, *, gca: bool, who: str) -> None:
+    """
+    Check the rows of a seed: they need a state column, and its GCA bit must be set
+    for guiding centers (gca=True) or clear for particles. who names the caller.
+    """
+    if "state" not in df:
+        msg = f"{who}: rows need a state column"
+        raise ValueError(msg)
+    is_gca = (np.asarray(df["state"], dtype=int) & GCA) != 0
+    if np.any(is_gca != gca):
+        kind = "guiding-center (GCA bit set)" if gca else "particle (GCA bit clear)"
+        msg = f"{who}: all rows must be {kind} rows"
+        raise ValueError(msg)
+
+
 def mark_snapshot(codes: np.ndarray | int, c: state) -> np.ndarray:
     """
     State of snapshot rows: valid rows get c as info, and keep their GCA bit. Rows
