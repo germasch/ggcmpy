@@ -14,8 +14,9 @@ namespace tracing
 {
 
 // An event stops a particle at the first position where it returns anything
-// with the TERMINAL bit set, and that value becomes the particle's state.
-// Positions are in the units of the particle positions (not scaled by scale_r).
+// with info set (any state but VALID), and that value becomes the particle's
+// state. Positions are in the units of the particle positions (not scaled by
+// scale_r).
 //
 // Events are owned by value through clone(), so a list of events does not
 // depend on the lifetime of the objects it was built from.
@@ -85,7 +86,7 @@ inline state_type first_event(const std::vector<std::unique_ptr<event>> &events,
   for (const auto &ev : events)
   {
     state_type code = (*ev)(t, r);
-    if (is_terminal(code))
+    if (!is_valid(code))
     {
       return code;
     }

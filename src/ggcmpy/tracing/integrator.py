@@ -21,8 +21,8 @@ from ggcmpy.tracing import emfields
 from ggcmpy.tracing.boris_push import boris_push_cxx, boris_push_python
 from ggcmpy.tracing.common import (
     GCA,
-    TERMINAL,
     Event,
+    is_valid,
     make_state,
     mark_snapshot,
     state,
@@ -405,7 +405,7 @@ class gc_integrator:
             return self._to_frame(t_eval[:1], y0[:, None], code), no_equator
         for ev in events:
             ev_code = ev(t0, y0[0:3] / self._scale_r)
-            if ev_code & TERMINAL:
+            if not is_valid(ev_code):
                 return self._to_frame(t_eval[:1], y0[:, None], ev_code), no_equator
 
         def make_event(code: state):
@@ -431,7 +431,7 @@ class gc_integrator:
             # the switch; the code is recorded in invalid_codes[k]
             def margin(t: float, y: np.ndarray) -> float:
                 code = ev(t, y[0:3] / self._scale_r)
-                if not code & TERMINAL:
+                if is_valid(code):
                     return 1.0
                 invalid_codes[k] = int(code)
                 return -1.0

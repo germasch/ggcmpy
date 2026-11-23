@@ -15,48 +15,47 @@ namespace openggcm
 namespace tracing
 {
 
-// State of a particle or guiding-center row. The layout matches
-// ggcmpy.tracing.common:
+// State of a particle or guiding-center row, and of a snapshot row. The layout
+// matches ggcmpy.tracing.common:
 //   bit 0      GCA: a guiding-center row
-//   bit 1      TERMINAL: the row stops the trajectory
-//   bits 2..   info: the reason (see state_type)
+//   bits 1..   info: 0 for a valid row. For a particle row, anything else means
+//   the
+//              trajectory has stopped, and the info is the reason. For a
+//              snapshot row, the info is why the row was recorded.
 constexpr std::int32_t state_gca = 1;
-constexpr std::int32_t state_terminal = 2;
-constexpr std::int32_t state_info_shift = 2;
+constexpr std::int32_t state_info_shift = 1;
 
-// State of a row, for particles and guiding centers alike, and for snapshots.
-// The values are already shifted into place: a terminal reason has the TERMINAL
-// bit set, a snapshot reason does not. The values are unique across both uses.
+// The values are already shifted into place, and unique across the terminal
+// reasons and the snapshot reasons.
 enum class state_type : std::int32_t
 {
   VALID = 0,
   // B or E is not finite: left the domain
-  FIELD_INVALID = (1 << state_info_shift) | state_terminal,
+  FIELD_INVALID = 1 << state_info_shift,
   // |E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max
-  GCA_VIOLATED = (2 << state_info_shift) | state_terminal,
-  SOLVER_FAILED =
-      (3 << state_info_shift) | state_terminal, // the ODE solver failed
-  OUT_OF_BOUNDS = (4 << state_info_shift) | state_terminal, // box_event
-  INSIDE_RADIUS = (5 << state_info_shift) | state_terminal, // radius_event
+  GCA_VIOLATED = 2 << state_info_shift,
+  SOLVER_FAILED = 3 << state_info_shift,     // the ODE solver failed
+  OUT_OF_BOUNDS = 4 << state_info_shift,     // box_event
+  INSIDE_RADIUS = 5 << state_info_shift,     // radius_event
   SNAPSHOT_INTERVAL = 6 << state_info_shift, // at a fixed interval of steps
   SNAPSHOT_EQUATOR = 7 << state_info_shift,  // at a crossing of z = 0
 };
 
-inline bool is_terminal(state_type s)
+// A valid row has no info, with or without the GCA bit
+inline bool is_valid(state_type s)
 {
-  return static_cast<std::int32_t>(s) & state_terminal;
+  return (static_cast<std::int32_t>(s) >> state_info_shift) == 0;
 }
 
-// State of a snapshot row: a TERMINAL state is kept, any other gets the
-// snapshot reason as info and keeps its GCA bit.
+// State of a snapshot row: a row with info is kept, any other gets the snapshot
+// reason as info and keeps its GCA bit.
 inline state_type snapshot_state(state_type s, state_type c)
 {
-  auto v = static_cast<std::int32_t>(s);
-  if (v & state_terminal)
+  if (!is_valid(s))
   {
     return s;
   }
-  return static_cast<state_type>((v & state_gca) |
+  return static_cast<state_type>((static_cast<std::int32_t>(s) & state_gca) |
                                  static_cast<std::int32_t>(c));
 }
 

@@ -13,7 +13,7 @@ import pandas as pd
 
 from ggcmpy import _openggcm, constants  # type: ignore[attr-defined]
 from ggcmpy.tracing import emfields
-from ggcmpy.tracing.common import TERMINAL, Event, mark_snapshot, state
+from ggcmpy.tracing.common import Event, is_valid, mark_snapshot, state
 
 # pylint: disable=C0103,I1101
 
@@ -28,7 +28,7 @@ def _first_event(events: Sequence[Event], t: float, r: np.ndarray) -> int:
     """State code of the first event that stops the particle at (t, r), else VALID."""
     for event in events:
         code = event(t, r)
-        if code & TERMINAL:
+        if not is_valid(code):
             return code
     return int(state.VALID)
 
@@ -100,7 +100,7 @@ class boris_push_python:
                 prts_df["time"].to_numpy(dtype=float)[n],
                 prts_df.loc[n, ["x", "y", "z"]].to_numpy(dtype=float),
             )
-            if code & TERMINAL:
+            if not is_valid(code):
                 prts_df.loc[n, "state"] = code
                 continue
 
@@ -144,7 +144,7 @@ class boris_push_python:
                     break
 
                 code = _first_event(events, t_prev + dt, x_new)
-                if code & TERMINAL:
+                if not is_valid(code):
                     prts_df.loc[n, "state"] = code
                     break
 

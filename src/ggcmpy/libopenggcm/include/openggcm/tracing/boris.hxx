@@ -90,7 +90,7 @@ public:
       double3 u = prts.u(n);
       state_type s = prts.state(n);
       state_type code = first_event(events, t, x);
-      if (is_terminal(code))
+      if (!is_valid(code))
       {
         prts.state(n) = code;
         continue;
@@ -141,7 +141,7 @@ public:
           break;
         }
         code = first_event(events, t + dt, x_new);
-        if (is_terminal(code))
+        if (!is_valid(code))
         {
           s = code;
           break;

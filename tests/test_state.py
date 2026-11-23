@@ -9,7 +9,7 @@ from ggcmpy.tracing import emfields, integrator
 from ggcmpy.tracing.common import (
     GCA,
     INFO_SHIFT,
-    TERMINAL,
+    is_valid,
     make_state,
     mark_snapshot,
     state,
@@ -17,18 +17,20 @@ from ggcmpy.tracing.common import (
 
 
 def test_layout():
-    """bit 0 is GCA, bit 1 TERMINAL, bits 2 and up the info"""
-    assert (GCA, TERMINAL, INFO_SHIFT) == (1, 2, 2)
+    """bit 0 is GCA; bits 1 and up the info, which is 0 for a valid row"""
+    assert (GCA, INFO_SHIFT) == (1, 1)
     assert int(state.VALID) == 0
-    assert int(state.FIELD_INVALID) == int(state.FIELD_INVALID) == (1 << 2) | TERMINAL
-    assert int(state.OUT_OF_BOUNDS) == int(state.OUT_OF_BOUNDS) == (4 << 2) | TERMINAL
-    assert state.SNAPSHOT_EQUATOR == 7 << 2
+    assert int(state.FIELD_INVALID) == 1 << 1
+    assert int(state.OUT_OF_BOUNDS) == 4 << 1
+    assert int(state.SNAPSHOT_EQUATOR) == 7 << 1
     for code in (state.FIELD_INVALID, state.OUT_OF_BOUNDS, state.INSIDE_RADIUS):
-        assert code & TERMINAL
-    assert not state.VALID & TERMINAL
+        assert not is_valid(code)
+        assert not is_valid(code | GCA)
+    assert is_valid(state.VALID)
+    assert is_valid(state.VALID | GCA)
 
 
-def test_mark_snapshot_sets_criterion_and_keeps_gca_and_terminal():
+def test_mark_snapshot_sets_criterion_and_keeps_stopped_rows():
     codes = np.array(
         [
             state.VALID,
