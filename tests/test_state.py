@@ -102,6 +102,7 @@ def test_to_guiding_center_sets_gca_and_keeps_info():
         state.OUT_OF_BOUNDS | GCA,
         state.SNAPSHOT_EQUATOR | GCA,
     ]
+    assert "E_kin" not in gc.columns
 
 
 def test_to_guiding_center_rejects_gca_input():
