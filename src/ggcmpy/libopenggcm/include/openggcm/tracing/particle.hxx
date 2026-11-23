@@ -19,7 +19,7 @@ namespace tracing
 // ggcmpy.tracing.common:
 //   bit 0      GCA: a guiding-center row
 //   bit 1      TERMINAL: the row stops the trajectory
-//   bits 2..   info: the reason if TERMINAL, otherwise the snapshot criterion
+//   bits 2..   info: the reason (see reason)
 constexpr std::int32_t state_gca = 1;
 constexpr std::int32_t state_terminal = 2;
 constexpr std::int32_t state_info_shift = 2;
@@ -31,21 +31,17 @@ constexpr std::int32_t make_state(std::int32_t info, bool terminal,
          (gca ? state_gca : 0);
 }
 
-// Info of a TERMINAL row: why the trajectory stopped
+// Info of a row: for a TERMINAL row, why the trajectory stopped; otherwise, why
+// the row was recorded as a snapshot. The numbers are unique across both uses.
 enum class reason : std::int32_t
 {
-  FIELD_INVALID = 1, // B or E is not finite: left the domain
-  GCA_VIOLATED = 2,  // |E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max
-  SOLVER_FAILED = 3, // the ODE solver failed
-  OUT_OF_BOUNDS = 4, // outside the box of a box_event
-  INSIDE_RADIUS = 5, // |r| < R, for a radius_event
-};
-
-// Info of a non-TERMINAL snapshot row: why the row was recorded
-enum class criterion : std::int32_t
-{
-  INTERVAL = 1, // at a fixed interval of steps
-  EQUATOR = 2,  // at a crossing of z = 0
+  FIELD_INVALID = 1,     // B or E is not finite: left the domain
+  GCA_VIOLATED = 2,      // |E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max
+  SOLVER_FAILED = 3,     // the ODE solver failed
+  OUT_OF_BOUNDS = 4,     // outside the box of a box_event
+  INSIDE_RADIUS = 5,     // |r| < R, for a radius_event
+  SNAPSHOT_INTERVAL = 6, // a snapshot at a fixed interval of steps
+  SNAPSHOT_EQUATOR = 7,  // a snapshot at a crossing of z = 0
 };
 
 enum class state_type : std::int32_t
@@ -69,8 +65,8 @@ inline bool is_terminal(state_type s)
 }
 
 // State of a snapshot row: a TERMINAL state is kept, any other gets the
-// criterion as info and keeps its GCA bit.
-inline state_type snapshot_state(state_type s, criterion c)
+// snapshot reason as info and keeps its GCA bit.
+inline state_type snapshot_state(state_type s, reason c)
 {
   auto v = static_cast<std::int32_t>(s);
   if (v & state_terminal)

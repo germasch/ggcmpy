@@ -101,7 +101,7 @@ public:
             step % snapshot_interval_steps.value() == 0)
         {
           snapshots.push_back(prts.id(n), t, x, u,
-                              snapshot_state(s, criterion::INTERVAL));
+                              snapshot_state(s, reason::SNAPSHOT_INTERVAL));
         }
 
         double3 x_prev = x, u_prev = u;
@@ -158,7 +158,7 @@ public:
           double s2 = 1.0 - s1;
           snapshots.push_back(prts.id(n), (t - dt) * s1 + t * s2,
                               x_prev * s1 + x * s2, u_prev * s1 + u * s2,
-                              snapshot_state(s, criterion::EQUATOR));
+                              snapshot_state(s, reason::SNAPSHOT_EQUATOR));
         }
       }
 

@@ -10,7 +10,7 @@ for stopped and snapshot rows:
     bit 0         GCA: 1 for a guiding-center row, 0 for a particle row
     bit 1         TERMINAL: 1 if the row stops the trajectory (later integration ignores it)
     bits 2 and up info: for a TERMINAL row, the reason (reason); otherwise, the
-                  criterion that made the row a snapshot (criterion), or 0
+                  reason that made the row a snapshot (reason), or 0
 
 An event is a callable event(t, r) -> state, with r the position in the same units
 as the particle positions (not scaled by scale_r). A result with TERMINAL set stops the
@@ -31,7 +31,10 @@ INFO_SHIFT = 2
 
 
 class reason(IntEnum):
-    """Info of a TERMINAL row: why the trajectory stopped."""
+    """
+    Info of a row: for a TERMINAL row, why the trajectory stopped; otherwise, why the
+    row was recorded as a snapshot. The numbers are unique across both uses.
+    """
 
     FIELD_INVALID = (
         1  # B, E or JB is not finite: left the domain, or inside the inner sphere
@@ -40,13 +43,8 @@ class reason(IntEnum):
     SOLVER_FAILED = 3  # the ODE solver failed
     OUT_OF_BOUNDS = 4  # outside the box of a box_event
     INSIDE_RADIUS = 5  # |r| < R, for a radius_event
-
-
-class criterion(IntEnum):
-    """Info of a non-TERMINAL snapshot row: why the row was recorded."""
-
-    INTERVAL = 1  # at a fixed interval of steps or time
-    EQUATOR = 2  # at a crossing of z = 0
+    SNAPSHOT_INTERVAL = 6  # a snapshot at a fixed interval of steps or time
+    SNAPSHOT_EQUATOR = 7  # a snapshot at a crossing of z = 0
 
 
 def make_state(info: int = 0, *, terminal: bool = False, gca: bool = False) -> int:
@@ -70,7 +68,7 @@ class state(IntEnum):
     INSIDE_RADIUS = make_state(reason.INSIDE_RADIUS, terminal=True)
 
 
-def mark_snapshot(codes: np.ndarray | int, c: criterion) -> np.ndarray:
+def mark_snapshot(codes: np.ndarray | int, c: reason) -> np.ndarray:
     """
     State of snapshot rows: TERMINAL rows keep their reason; the others get c as info,
     and keep their GCA bit.

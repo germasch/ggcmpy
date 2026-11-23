@@ -13,13 +13,13 @@ import pandas as pd
 
 from ggcmpy import _openggcm, constants  # type: ignore[attr-defined]
 from ggcmpy.tracing import emfields
-from ggcmpy.tracing.common import TERMINAL, Event, criterion, mark_snapshot, state
+from ggcmpy.tracing.common import TERMINAL, Event, mark_snapshot, reason, state
 
 # pylint: disable=C0103,I1101
 
 
-def _with_criterion(df: pd.DataFrame, c: criterion) -> pd.DataFrame:
-    """The rows of a snapshot DataFrame, with c as the criterion of each row."""
+def _with_criterion(df: pd.DataFrame, c: reason) -> pd.DataFrame:
+    """The rows of a snapshot DataFrame, with c as the reason of each row."""
     df["state"] = mark_snapshot(df["state"].to_numpy(dtype=int), c)
     return df
 
@@ -117,7 +117,7 @@ class boris_push_python:
                     and step % snapshot_interval_steps == 0
                 ):
                     snapshots.append(
-                        _with_criterion(prts_df.copy(), criterion.INTERVAL)
+                        _with_criterion(prts_df.copy(), reason.SNAPSHOT_INTERVAL)
                     )
                 x_prev = prts_df.loc[n, ["x", "y", "z"]].to_numpy(dtype=float).copy()
                 u_prev = prts_df.loc[n, ["ux", "uy", "uz"]].to_numpy(dtype=float).copy()
@@ -192,7 +192,7 @@ class boris_push_python:
         row.loc[:, ["x", "y", "z"]] = (x_prev * s1 + x * s2)[None, :]
         row.loc[:, ["ux", "uy", "uz"]] = (u_prev * s1 + u * s2)[None, :]
         row.loc[:, "time"] = t_prev * s1 + t * s2
-        return _with_criterion(row, criterion.EQUATOR)
+        return _with_criterion(row, reason.SNAPSHOT_EQUATOR)
 
     def push_x(self, x: np.ndarray, u: np.ndarray, dt: float) -> np.ndarray:
         inv_gamma = 1.0 / np.sqrt(1 + np.linalg.norm(u) ** 2)

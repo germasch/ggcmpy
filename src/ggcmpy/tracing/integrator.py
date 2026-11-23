@@ -23,9 +23,9 @@ from ggcmpy.tracing.common import (
     GCA,
     TERMINAL,
     Event,
-    criterion,
     make_state,
     mark_snapshot,
+    reason,
     state,
 )
 
@@ -329,7 +329,9 @@ class gc_integrator:
             parts = (
                 [
                     df.assign(
-                        state=mark_snapshot(df["state"].to_numpy(), criterion.INTERVAL)
+                        state=mark_snapshot(
+                            df["state"].to_numpy(), reason.SNAPSHOT_INTERVAL
+                        )
                     )
                 ]
                 if snapshot_interval is not None
@@ -458,7 +460,9 @@ class gc_integrator:
                 sol.t_events[-1],
                 sol.y_events[-1].T,
                 np.full(
-                    len(sol.t_events[-1]), make_state(criterion.EQUATOR), dtype=int
+                    len(sol.t_events[-1]),
+                    make_state(reason.SNAPSHOT_EQUATOR),
+                    dtype=int,
                 ),
             )
         if not sol.success:

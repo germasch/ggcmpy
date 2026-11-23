@@ -10,7 +10,6 @@ from ggcmpy.tracing.common import (
     GCA,
     INFO_SHIFT,
     TERMINAL,
-    criterion,
     make_state,
     mark_snapshot,
     reason,
@@ -38,8 +37,8 @@ def test_mark_snapshot_sets_criterion_and_keeps_gca_and_terminal():
             state.OUT_OF_BOUNDS | GCA,
         ]
     )
-    marked = mark_snapshot(codes, criterion.EQUATOR)
-    eq = make_state(criterion.EQUATOR)
+    marked = mark_snapshot(codes, reason.SNAPSHOT_EQUATOR)
+    eq = make_state(reason.SNAPSHOT_EQUATOR)
     assert marked.tolist() == [
         eq,
         eq | GCA,
@@ -65,8 +64,8 @@ def test_boris_snapshots_carry_their_criterion(pusher):
     )
     assert final.state.iloc[0] == state.VALID
     assert set(snaps.state) == {
-        make_state(criterion.INTERVAL),
-        make_state(criterion.EQUATOR),
+        make_state(reason.SNAPSHOT_INTERVAL),
+        make_state(reason.SNAPSHOT_EQUATOR),
     }
 
 
@@ -80,4 +79,4 @@ def test_gc_snapshots_carry_gca_and_criterion():
     final, snaps = gc.integrate(gcs, 1.0e-5, snapshot_on_equator_crossing=True)
     assert final.state.iloc[0] == state.VALID | GCA
     assert len(snaps) > 0
-    assert set(snaps.state) == {make_state(criterion.EQUATOR, gca=True)}
+    assert set(snaps.state) == {make_state(reason.SNAPSHOT_EQUATOR, gca=True)}
