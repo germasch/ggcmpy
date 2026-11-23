@@ -76,7 +76,7 @@ def test_gc_snapshots_carry_gca_and_criterion():
     gc = integrator.gc_integrator(fields, q=-constants.e, m=constants.m_e)
     gcs = pd.DataFrame(
         [[0, 0.0, 0.0, 0.0, -1.0, 1.0e-3, 0.0]],
-        columns=["id", "time", "x_gc", "y_gc", "z_gc", "u_par", "mu"],
+        columns=["id", "time", "x", "y", "z", "u_par", "mu"],
     )
     final, snaps = gc.integrate(gcs, 1.0e-5, snapshot_on_equator_crossing=True)
     assert final.state.iloc[0] == state.VALID | GCA

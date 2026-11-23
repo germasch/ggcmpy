@@ -53,7 +53,7 @@ class calc_guiding_center:
             x_gc, y_gc, z_gc, u_par, mu = self._to_guiding_center(row.time, x, u)
             return pd.Series(
                 [row.id, row.time, x_gc, y_gc, z_gc, u_par, mu],
-                index=["id", "time", "x_gc", "y_gc", "z_gc", "u_par", "mu"],
+                index=["id", "time", "x", "y", "z", "u_par", "mu"],
             )
 
         assert len(args) == 3, "Expected either a single row or (t, x, u)"

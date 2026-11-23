@@ -268,9 +268,9 @@ def test_gc_drift_in_a_linearly_ramped_electric_field():
     )
     gcs = pd.DataFrame(
         [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]],
-        columns=["id", "time", "x_gc", "y_gc", "z_gc", "u_par", "mu"],
+        columns=["id", "time", "x", "y", "z", "u_par", "mu"],
     )
     final, _ = gc.integrate(gcs, T)
     # the drift is E x B / B^2 with the instantaneous E, so it is exact here;
     # the polarization drift, which the GCA omits, is small for slow changes
-    assert final.y_gc.iloc[0] == pytest.approx(-E0 * T / (2.0 * B0), rel=1e-3)
+    assert final.y.iloc[0] == pytest.approx(-E0 * T / (2.0 * B0), rel=1e-3)

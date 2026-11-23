@@ -123,12 +123,11 @@ def test_gc_integrator_matches_boris_guiding_center(n_gyro):
 
     gc = integrator.gc_integrator(fields, q, m)
     _, df_gc = gc.integrate(gcs, df.time.iloc[-1], snapshot_interval=t_final / 200)
-    ref = interp_to(df_boris_gc, df_gc.time.to_numpy(), ["x_gc", "y_gc", "z_gc", "mu"])
+    ref = interp_to(df_boris_gc, df_gc.time.to_numpy(), ["x", "y", "z", "mu"])
 
     # the guiding centers agree to 1% of the gyroradius
     pos_err = np.abs(
-        df_gc[["x_gc", "y_gc", "z_gc"]].to_numpy()
-        - ref[["x_gc", "y_gc", "z_gc"]].to_numpy()
+        df_gc[["x", "y", "z"]].to_numpy() - ref[["x", "y", "z"]].to_numpy()
     )
     assert pos_err.max() < 1e-2 * rho
     # mu is conserved exactly by the integrator. The value agrees with the mean of
@@ -163,10 +162,10 @@ def test_gc_integrator_exb_drift(q, m):
     _, df = gc.integrate(gcs, t_final, snapshot_interval=t_final / 199)
 
     drift = E_0 / B_0  # [m/s]
-    slope_x = np.polyfit(df.time, df.x_gc, 1)[0]
+    slope_x = np.polyfit(df.time, df.x, 1)[0]
     assert np.isclose(slope_x, drift, rtol=1e-6, atol=0.0)
     # no drift along y (the direction of E), and u_par is constant
-    assert np.allclose(df.y_gc, df.y_gc.iloc[0], rtol=0.0, atol=1e-6 * drift * t_final)
+    assert np.allclose(df.y, df.y.iloc[0], rtol=0.0, atol=1e-6 * drift * t_final)
     assert np.allclose(df.u_par, df.u_par.iloc[0], rtol=1e-8, atol=0.0)
     assert np.all(df.mu == df.mu.iloc[0])
 
@@ -192,7 +191,7 @@ def test_gc_integrator_stops_at_field_boundary():
 
     assert final.state.iloc[0] == state.FIELD_INVALID | GCA
     assert final.time.iloc[0] < 1e-2
-    np.testing.assert_allclose(final.x_gc.iloc[0], 1.0, rtol=1e-6)
+    np.testing.assert_allclose(final.x.iloc[0], 1.0, rtol=1e-6)
 
 
 def test_gc_integrator_converged_in_tolerance():
@@ -212,10 +211,7 @@ def test_gc_integrator_converged_in_tolerance():
 
     _, loose = gc.integrate(gcs, t_final, snapshot_interval=t_final / 399, rtol=1e-6)
     _, tight = gc.integrate(gcs, t_final, snapshot_interval=t_final / 399, rtol=1e-11)
-    err = np.abs(
-        loose[["x_gc", "y_gc", "z_gc"]].to_numpy()
-        - tight[["x_gc", "y_gc", "z_gc"]].to_numpy()
-    )
+    err = np.abs(loose[["x", "y", "z"]].to_numpy() - tight[["x", "y", "z"]].to_numpy())
     assert err.max() < 1e-9 * rho
 
 
@@ -246,13 +242,10 @@ def test_gc_integrator_matches_boris_at_high_energy(n_gyro):
 
     gc = integrator.gc_integrator(fields, q, m)
     _, df_gc = gc.integrate(gcs, df.time.iloc[-1], snapshot_interval=t_final / 200)
-    ref = interp_to(
-        df_boris_gc, df_gc.time.to_numpy(), ["x_gc", "y_gc", "z_gc", "u_par", "mu"]
-    )
+    ref = interp_to(df_boris_gc, df_gc.time.to_numpy(), ["x", "y", "z", "u_par", "mu"])
 
     pos_err = np.abs(
-        df_gc[["x_gc", "y_gc", "z_gc"]].to_numpy()
-        - ref[["x_gc", "y_gc", "z_gc"]].to_numpy()
+        df_gc[["x", "y", "z"]].to_numpy() - ref[["x", "y", "z"]].to_numpy()
     )
     assert pos_err.max() < 2e-3 * rho
     # u_par = gamma v_par / c, and the mirror force changes it along the orbit
@@ -344,7 +337,7 @@ def test_gc_integrator_snapshot_grid_and_columns():
     np.testing.assert_allclose(snaps.time.to_numpy()[0], 0.0)
     np.testing.assert_allclose(snaps.time.to_numpy()[-1], t_final)
     np.testing.assert_allclose(np.diff(snaps.time.to_numpy()[:-1]), interval, rtol=1e-9)
-    expected = ["id", "time", "x_gc", "y_gc", "z_gc", "u_par", "mu", "state"]
+    expected = ["id", "time", "x", "y", "z", "u_par", "mu", "state"]
     assert list(final.columns) == expected
     assert list(snaps.columns) == expected
     assert set(expected) - {"state"} <= set(gcs.columns)
@@ -368,8 +361,7 @@ def test_gc_integrator_continues_from_output():
     full, _ = gc.integrate(gcs, t_final)
 
     err = np.abs(
-        continued[["x_gc", "y_gc", "z_gc"]].to_numpy()
-        - full[["x_gc", "y_gc", "z_gc"]].to_numpy()
+        continued[["x", "y", "z"]].to_numpy() - full[["x", "y", "z"]].to_numpy()
     )
     assert err.max() < 1e-6 * rho
 
@@ -396,8 +388,8 @@ def test_gc_integrator_scale_r_matches_si():
     final_grid, _ = gc_grid.integrate(gcs_grid, t_final)
 
     np.testing.assert_allclose(
-        final_grid[["x_gc", "y_gc", "z_gc"]].to_numpy(),
-        final_si[["x_gc", "y_gc", "z_gc"]].to_numpy() / R_E,
+        final_grid[["x", "y", "z"]].to_numpy(),
+        final_si[["x", "y", "z"]].to_numpy() / R_E,
         rtol=1e-9,
     )
     np.testing.assert_allclose(final_grid.u_par, final_si.u_par, rtol=1e-9)
@@ -425,7 +417,7 @@ def test_gc_integrator_snapshot_on_equator_crossing():
 
     crossings = snaps  # no snapshot_interval, so only the crossings
     assert len(crossings) == 1
-    np.testing.assert_allclose(crossings.z_gc.iloc[0], 0.0, atol=1e-9)
+    np.testing.assert_allclose(crossings.z.iloc[0], 0.0, atol=1e-9)
     np.testing.assert_allclose(crossings.time.iloc[0], z0 / abs(vz), rtol=1e-9)
     np.testing.assert_allclose(
         final.drop(columns="state").to_numpy(),
@@ -449,7 +441,7 @@ def test_gc_integrator_box_event_stops_at_crossing(box_cls):
     final, _ = gc.integrate(gcs, 1e-2, events=[box])
 
     assert final.state.iloc[0] == state.OUT_OF_BOUNDS | GCA
-    np.testing.assert_allclose(final.x_gc.iloc[0], -10.0, rtol=1e-6)
+    np.testing.assert_allclose(final.x.iloc[0], -10.0, rtol=1e-6)
 
 
 def test_gc_integrator_unreached_event_does_not_stop():

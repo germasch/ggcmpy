@@ -177,8 +177,8 @@ class gc_integrator:
 
     The fields are given in grid units, as for the particle integrators: positions
     in units of scale_r, B in units of scale_B and E in units of scale_E. The
-    rescaling is done here, and DataFrames are in grid units (columns id, time, x_gc,
-    y_gc, z_gc, u_par, mu, where u_par = gamma v_par / c). The fields must provide
+    rescaling is done here, and DataFrames are in grid units (columns id, time, x,
+    y, z, u_par, mu, where u_par = gamma v_par / c). The fields must provide
     JB, the Jacobian of B with JB[i, j] = dB_i / dx_j in grid units (e.g.
     emfields.yee_tsc_python).
 
@@ -197,7 +197,7 @@ class gc_integrator:
             Returns (final_df, snapshots_df), as boris_* does for particles.
     """
 
-    _columns: ClassVar[list[str]] = ["x_gc", "y_gc", "z_gc", "u_par", "mu"]
+    _columns: ClassVar[list[str]] = ["x", "y", "z", "u_par", "mu"]
 
     def __init__(
         self,
@@ -282,11 +282,11 @@ class gc_integrator:
         """
         Integrate guiding centers from their current state to t_final (s).
 
-        events are event(t, r) -> state, with r in grid units (x_gc / scale_r), as for
+        events are event(t, r) -> state, with r in grid units (x / scale_r), as for
         the Boris pusher. A guiding center stops at the first event that is not VALID,
         with that state. The built-in FIELD_INVALID and GCA_VIOLATED stops apply as well.
 
-        gcs_df has columns id, time, x_gc, y_gc, z_gc, u_par, mu, as returned by
+        gcs_df has columns id, time, x, y, z (the guiding-center position), u_par, mu, as returned by
         guiding_center.to_guiding_center, in grid units. Returns (final_df,
         snapshots_df) in the same units, with a state column (state). Each
         particle stops at its first event: invalid field data, or a GCA violation
@@ -294,7 +294,7 @@ class gc_integrator:
         state at that event, with the code of that event. final_df has one row per
         particle; snapshots_df has the samples every snapshot_interval seconds (plus
         start and the stop time), and, if snapshot_on_equator_crossing, the states
-        where z_gc crosses zero. Unlike boris_*, the crossing is located exactly by
+        where z crosses zero. Unlike boris_*, the crossing is located exactly by
         the ODE solver, not interpolated within a step.
         """
         finals = []
@@ -303,9 +303,9 @@ class gc_integrator:
             t0 = float(row.time)
             y0 = np.array(
                 [
-                    self._scale_r * row.x_gc,
-                    self._scale_r * row.y_gc,
-                    self._scale_r * row.z_gc,
+                    self._scale_r * row.x,
+                    self._scale_r * row.y,
+                    self._scale_r * row.z,
                     constants.c * row.u_par,
                     row.mu,
                 ]
@@ -395,7 +395,7 @@ class gc_integrator:
         """
         Integrate one particle in SI units, stopping at its first event. Returns the
         samples in grid units (positions, dimensionless u_par, state), and the states
-        at z_gc = 0 crossings if equator is set (empty otherwise).
+        at z = 0 crossings if equator is set (empty otherwise).
         """
         t0, t_final = t_eval[0], t_eval[-1]
         no_equator = self._to_frame(np.empty(0), np.empty((5, 0)), 0)

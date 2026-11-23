@@ -17,10 +17,27 @@ import xarray as xr
 
 from ggcmpy import _openggcm, constants  # type: ignore[attr-defined]
 from ggcmpy.tracing import emfields, guiding_center, integrator
+from ggcmpy.tracing.common import GCA
 from ggcmpy.tracing.integrator import emfields_jb
 
 # columns a guiding-center state carries from one frame to the next
-GC_STATE_COLUMNS = ["id", "time", "x_gc", "y_gc", "z_gc", "u_par", "mu"]
+GC_STATE_COLUMNS = ["id", "time", "x", "y", "z", "u_par", "mu", "state"]
+
+
+def _is_gca(df: pd.DataFrame) -> bool:
+    """
+    Whether the rows are guiding centers: the GCA bit of state, which must be the same
+    for all rows. Without a state column, the columns decide (u_par means guiding
+    centers).
+    """
+    if "state" not in df:
+        return "u_par" in df.columns
+    gca = (df["state"].to_numpy(dtype=int) & GCA) != 0
+    if gca.any() and not gca.all():
+        msg = "rows must be all particles or all guiding centers (GCA bit of state)"
+        raise ValueError(msg)
+    return bool(gca.all()) if len(gca) else False
+
 
 # frames whose fields are kept: the two ends of the current interval
 _FRAMES_CACHED = 2
@@ -39,7 +56,7 @@ class TraceSimulation:
 
     Methods:
         trace_one_frame(prts0, frame, t_final=None, **kwargs):
-            Traces particles (Boris) or guiding centers (GCA, if prts0 has x_gc)
+            Traces particles (Boris) or guiding centers (GCA, if the rows of prts0 have the GCA bit set)
             through one frame, to t_final (default: the time of the next frame).
             Keyword arguments go to the integrator unchanged, e.g.
             snapshot_interval_steps or snapshot_on_equator_crossing for Boris. Returns
@@ -151,18 +168,18 @@ class TraceSimulation:
         Trace particles or guiding centers through one frame. Times are from the
         start of the simulation, so t_final defaults to the time of the next frame.
 
-        The integrator follows the seed: guiding centers (with an x_gc column) go to
-        the guiding-center integrator, particles to Boris. Keyword arguments go to
-        the integrator unchanged.
+        The integrator follows the seed: guiding centers (rows with the GCA bit set in
+        state, or without a state column but with u_par) go to the guiding-center
+        integrator, particles to Boris. Keyword arguments go to the integrator unchanged.
         """
         self.set_frame(frame)
         if t_final is None:
             t_final = float(self._times[frame + 1])
-        if "x_gc" in prts0.columns:
+        if _is_gca(prts0):
             return self.gca.integrate(prts0, t_final, **kwargs)
         if {"x", "y", "z", "ux", "uy", "uz"} <= set(prts0.columns):
             return self.boris.integrate(prts0, t_final=t_final, **kwargs)
-        msg = "seed must be particles (x, y, z, ux, uy, uz) or guiding centers (x_gc, ...)"
+        msg = "seed must be particles (x, y, z, ux, uy, uz) or guiding centers (x, y, z, u_par, mu)"
         raise ValueError(msg)
 
     def trace(
@@ -195,7 +212,7 @@ class TraceSimulation:
         snapshots = []
         for frame in frames:
             state, snaps = self.trace_one_frame(state, frame=frame, **kwargs)
-            if "x_gc" in state.columns:
+            if _is_gca(state):
                 state = state[GC_STATE_COLUMNS]
             snapshots.append(snaps)
         return state, pd.concat(snapshots, ignore_index=True)
