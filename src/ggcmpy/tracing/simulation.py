@@ -27,11 +27,11 @@ GC_STATE_COLUMNS = ["id", "time", "x", "y", "z", "u_par", "mu", "state"]
 def _is_gca(df: pd.DataFrame) -> bool:
     """
     Whether the rows are guiding centers: the GCA bit of state, which must be the same
-    for all rows. Without a state column, the columns decide (u_par means guiding
-    centers).
+    for all rows. The state column is required.
     """
     if "state" not in df:
-        return "u_par" in df.columns
+        msg = "rows need a state column (its GCA bit says particle or guiding center)"
+        raise ValueError(msg)
     gca = (df["state"].to_numpy(dtype=int) & GCA) != 0
     if gca.any() and not gca.all():
         msg = "rows must be all particles or all guiding centers (GCA bit of state)"
@@ -169,8 +169,8 @@ class TraceSimulation:
         start of the simulation, so t_final defaults to the time of the next frame.
 
         The integrator follows the seed: guiding centers (rows with the GCA bit set in
-        state, or without a state column but with u_par) go to the guiding-center
-        integrator, particles to Boris. Keyword arguments go to the integrator unchanged.
+        state) go to the guiding-center integrator, particles to Boris. The seed needs
+        a state column. Keyword arguments go to the integrator unchanged.
         """
         self.set_frame(frame)
         if t_final is None:

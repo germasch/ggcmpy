@@ -10,6 +10,7 @@ import xarray as xr
 
 from ggcmpy import constants
 from ggcmpy.tracing import TraceSimulation, emfields, guiding_center, integrator
+from ggcmpy.tracing.common import make_state
 from ggcmpy.tracing.simulation import GC_STATE_COLUMNS, _is_gca
 
 R_E = constants.radius_earth
@@ -53,8 +54,8 @@ def make_prts(z0: float = -0.01) -> pd.DataFrame:
     gamma = 1.0 / np.sqrt(1.0 - (np.linalg.norm(v0) / constants.c) ** 2)
     u0 = gamma * v0 / constants.c
     return pd.DataFrame(
-        [[0.0, 0.0, 0.0, 0.0, z0, *u0]],
-        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz"],
+        [[0.0, 0.0, 0.0, 0.0, z0, *u0, make_state()]],
+        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz", "state"],
     )
 
 
@@ -129,7 +130,14 @@ def test_guiding_center_seed_uses_the_gc_integrator():
 def test_unknown_seed_columns_raise(sim):
     """a seed that is neither particles nor guiding centers is an error"""
     with pytest.raises(ValueError, match="seed must be particles"):
-        sim.trace_one_frame(pd.DataFrame({"a": [1.0]}), frame=0)
+        sim.trace_one_frame(pd.DataFrame({"a": [1.0], "state": [0]}), frame=0)
+
+
+def test_seed_without_state_raises(sim):
+    """the state column says particle or guiding center, so every seed needs it"""
+    seed = make_prts().drop(columns="state")
+    with pytest.raises(ValueError, match="state column"):
+        sim.trace_one_frame(seed, frame=0)
 
 
 def test_trace_one_frame_integrator_defaults_record_no_snapshots(sim):
@@ -234,8 +242,8 @@ def test_trace_frames_must_be_consecutive(sim):
 
 def make_particle_at_rest() -> pd.DataFrame:
     return pd.DataFrame(
-        [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]],
-        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz"],
+        [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, make_state()]],
+        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz", "state"],
     )
 
 
@@ -331,8 +339,8 @@ def test_interpolated_gc_drift_in_a_linearly_ramped_field():
         interpolate_in_time=True,
     )
     seed = pd.DataFrame(
-        [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]],
-        columns=["id", "time", "x", "y", "z", "u_par", "mu"],
+        [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, make_state(gca=True)]],
+        columns=["id", "time", "x", "y", "z", "u_par", "mu", "state"],
     )
     final, _ = sim.trace(seed)
     expected_m = -E_slope * 2.0**2 / (2.0 * B0)
@@ -342,18 +350,14 @@ def test_interpolated_gc_drift_in_a_linearly_ramped_field():
 
 
 def test_is_gca_follows_the_state_bit():
-    """the GCA bit decides; without a state column, u_par does; mixed rows are an error"""
+    """the GCA bit decides, mixed rows are an error, and the state column is required"""
     cols = ["id", "time", "x", "y", "z"]
     assert _is_gca(pd.DataFrame([[0, 0.0, 0.0, 0.0, 0.0, 1]], columns=[*cols, "state"]))
     assert not _is_gca(
         pd.DataFrame([[0, 0.0, 0.0, 0.0, 0.0, 0]], columns=[*cols, "state"])
     )
-    assert _is_gca(
-        pd.DataFrame([[0, 0.0, 0.0, 0.0, 0.0, 1.0]], columns=[*cols, "u_par"])
-    )
-    assert not _is_gca(
-        pd.DataFrame([[0, 0.0, 0.0, 0.0, 0.0, 1.0]], columns=[*cols, "ux"])
-    )
+    with pytest.raises(ValueError, match="state column"):
+        _is_gca(pd.DataFrame([[0, 0.0, 0.0, 0.0, 0.0, 1.0]], columns=[*cols, "u_par"]))
     mixed = pd.DataFrame(
         [[0, 0.0, 0.0, 0.0, 0.0, 1], [1, 0.0, 0.0, 0.0, 0.0, 0]],
         columns=[*cols, "state"],
