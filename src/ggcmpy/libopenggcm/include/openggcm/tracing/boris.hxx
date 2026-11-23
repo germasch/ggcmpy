@@ -90,7 +90,7 @@ public:
       double3 u = prts.u(n);
       state_type s = prts.state(n);
       state_type code = first_event(events, t, x);
-      if (code != state_type::VALID)
+      if (is_terminal(code))
       {
         prts.state(n) = code;
         continue;
@@ -100,7 +100,8 @@ public:
         if (snapshot_interval_steps.has_value() &&
             step % snapshot_interval_steps.value() == 0)
         {
-          snapshots.push_back(prts.id(n), t, x, u, s);
+          snapshots.push_back(prts.id(n), t, x, u,
+                              snapshot_state(s, criterion::INTERVAL));
         }
 
         double3 x_prev = x, u_prev = u;
@@ -140,7 +141,7 @@ public:
           break;
         }
         code = first_event(events, t + dt, x_new);
-        if (code != state_type::VALID)
+        if (is_terminal(code))
         {
           s = code;
           break;
@@ -156,7 +157,8 @@ public:
           double s1 = x[2] / (x[2] - x_prev[2]);
           double s2 = 1.0 - s1;
           snapshots.push_back(prts.id(n), (t - dt) * s1 + t * s2,
-                              x_prev * s1 + x * s2, u_prev * s1 + u * s2, s);
+                              x_prev * s1 + x * s2, u_prev * s1 + u * s2,
+                              snapshot_state(s, criterion::EQUATOR));
         }
       }
 

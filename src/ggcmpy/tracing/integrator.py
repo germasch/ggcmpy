@@ -19,7 +19,15 @@ from ggcmpy import (
 )
 from ggcmpy.tracing import emfields
 from ggcmpy.tracing.boris_push import boris_push_cxx, boris_push_python
-from ggcmpy.tracing.common import Event, state
+from ggcmpy.tracing.common import (
+    GCA,
+    TERMINAL,
+    Event,
+    criterion,
+    make_state,
+    mark_snapshot,
+    state,
+)
 
 # pylint: disable=C0103
 
@@ -318,7 +326,15 @@ class gc_integrator:
             )
             df.insert(0, "id", row.id)
             finals.append(df.iloc[[-1]])
-            parts = [df] if snapshot_interval is not None else []
+            parts = (
+                [
+                    df.assign(
+                        state=mark_snapshot(df["state"].to_numpy(), criterion.INTERVAL)
+                    )
+                ]
+                if snapshot_interval is not None
+                else []
+            )
             if len(equator) > 0:
                 equator.insert(0, "id", row.id)
                 parts.append(equator)
@@ -388,7 +404,7 @@ class gc_integrator:
             return self._to_frame(t_eval[:1], y0[:, None], code), no_equator
         for ev in events:
             ev_code = ev(t0, y0[0:3] / self._scale_r)
-            if ev_code != state.VALID:
+            if ev_code & TERMINAL:
                 return self._to_frame(t_eval[:1], y0[:, None], ev_code), no_equator
 
         def make_event(code: state):
@@ -407,16 +423,16 @@ class gc_integrator:
 
         # the code of each user event's latest non-VALID evaluation: a user event
         # stops the integration only after it has returned a non-VALID code
-        invalid_codes: list[state] = [state.VALID] * len(events)
+        invalid_codes: list[int] = [int(state.VALID)] * len(events)
 
         def user_event(k: int, ev: Event):
             # +1 while the event is VALID, -1 once it is not, so the solver locates
             # the switch; the code is recorded in invalid_codes[k]
             def margin(t: float, y: np.ndarray) -> float:
                 code = ev(t, y[0:3] / self._scale_r)
-                if code == state.VALID:
+                if not code & TERMINAL:
                     return 1.0
-                invalid_codes[k] = state(code)
+                invalid_codes[k] = int(code)
                 return -1.0
 
             margin.terminal = True  # type: ignore[attr-defined]
@@ -441,7 +457,9 @@ class gc_integrator:
             equator_df = self._to_frame(
                 sol.t_events[-1],
                 sol.y_events[-1].T,
-                np.zeros(len(sol.t_events[-1]), dtype=int),
+                np.full(
+                    len(sol.t_events[-1]), make_state(criterion.EQUATOR), dtype=int
+                ),
             )
         if not sol.success:
             ok = np.all(np.isfinite(sol.y), axis=0)
@@ -452,7 +470,7 @@ class gc_integrator:
 
         t_arr, y_arr = sol.t, sol.y
         n_builtin = len(_EVENT_CODES)
-        fired = [
+        fired: list[tuple[float, np.ndarray, int]] = [
             (ts[0], ys[0], code)
             for ts, ys, code in zip(
                 sol.t_events[:n_builtin],
@@ -466,10 +484,10 @@ class gc_integrator:
             ts, ys = sol.t_events[n_builtin + k], sol.y_events[n_builtin + k]
             if len(ts) > 0:
                 fired.append((ts[0], ys[0], invalid_codes[k]))
-        code = state.VALID
+        fired_code = int(state.VALID)
         if fired:
             # solve_ivp leaves the event point out of sol.t, so append it
-            t_ev, y_ev, code = min(fired, key=lambda f: f[0])
+            t_ev, y_ev, fired_code = min(fired, key=lambda f: f[0])
             t_arr = np.append(t_arr, t_ev)
             y_arr = np.column_stack([y_arr, y_ev])
             # no equator crossings after the stop
@@ -477,7 +495,7 @@ class gc_integrator:
                 keep = equator_df.time.to_numpy() <= t_ev
                 equator_df = equator_df[keep].reset_index(drop=True)
         states = np.zeros(len(t_arr), dtype=int)
-        states[-1] = code
+        states[-1] = fired_code
         return self._to_frame(t_arr, y_arr, states), equator_df
 
     def _to_frame(self, t: np.ndarray, y: np.ndarray, codes) -> pd.DataFrame:
@@ -487,5 +505,6 @@ class gc_integrator:
         y[:, 3] /= constants.c
         df = pd.DataFrame(y, columns=self._columns)
         df.insert(0, "time", np.asarray(t, dtype=float))
-        df["state"] = np.broadcast_to(np.asarray(codes, dtype=int), (len(df),))
+        # every row of the GCA integrator has the GCA bit set
+        df["state"] = np.broadcast_to(np.asarray(codes, dtype=int) | GCA, (len(df),))
         return df

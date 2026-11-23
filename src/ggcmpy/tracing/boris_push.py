@@ -13,16 +13,22 @@ import pandas as pd
 
 from ggcmpy import _openggcm, constants  # type: ignore[attr-defined]
 from ggcmpy.tracing import emfields
-from ggcmpy.tracing.common import Event, state
+from ggcmpy.tracing.common import TERMINAL, Event, criterion, mark_snapshot, state
 
 # pylint: disable=C0103,I1101
+
+
+def _with_criterion(df: pd.DataFrame, c: criterion) -> pd.DataFrame:
+    """The rows of a snapshot DataFrame, with c as the criterion of each row."""
+    df["state"] = mark_snapshot(df["state"].to_numpy(dtype=int), c)
+    return df
 
 
 def _first_event(events: Sequence[Event], t: float, r: np.ndarray) -> int:
     """State code of the first event that stops the particle at (t, r), else VALID."""
     for event in events:
         code = event(t, r)
-        if code != state.VALID:
+        if code & TERMINAL:
             return code
     return int(state.VALID)
 
@@ -94,7 +100,7 @@ class boris_push_python:
                 prts_df["time"].to_numpy(dtype=float)[n],
                 prts_df.loc[n, ["x", "y", "z"]].to_numpy(dtype=float),
             )
-            if code != state.VALID:
+            if code & TERMINAL:
                 prts_df.loc[n, "state"] = code
                 continue
 
@@ -110,7 +116,9 @@ class boris_push_python:
                     snapshot_interval_steps is not None
                     and step % snapshot_interval_steps == 0
                 ):
-                    snapshots.append(prts_df.copy())
+                    snapshots.append(
+                        _with_criterion(prts_df.copy(), criterion.INTERVAL)
+                    )
                 x_prev = prts_df.loc[n, ["x", "y", "z"]].to_numpy(dtype=float).copy()
                 u_prev = prts_df.loc[n, ["ux", "uy", "uz"]].to_numpy(dtype=float).copy()
                 t_prev = prts_df["time"].to_numpy(dtype=float)[n]
@@ -136,7 +144,7 @@ class boris_push_python:
                     break
 
                 code = _first_event(events, t_prev + dt, x_new)
-                if code != state.VALID:
+                if code & TERMINAL:
                     prts_df.loc[n, "state"] = code
                     break
 
@@ -184,7 +192,7 @@ class boris_push_python:
         row.loc[:, ["x", "y", "z"]] = (x_prev * s1 + x * s2)[None, :]
         row.loc[:, ["ux", "uy", "uz"]] = (u_prev * s1 + u * s2)[None, :]
         row.loc[:, "time"] = t_prev * s1 + t * s2
-        return row
+        return _with_criterion(row, criterion.EQUATOR)
 
     def push_x(self, x: np.ndarray, u: np.ndarray, dt: float) -> np.ndarray:
         inv_gamma = 1.0 / np.sqrt(1 + np.linalg.norm(u) ** 2)
