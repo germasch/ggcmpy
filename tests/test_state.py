@@ -21,8 +21,9 @@ def test_layout():
     """bit 0 is GCA, bit 1 TERMINAL, bits 2 and up the info"""
     assert (GCA, TERMINAL, INFO_SHIFT) == (1, 2, 2)
     assert int(state.VALID) == 0
-    assert (int(reason.FIELD_INVALID) << 2) | TERMINAL == state.FIELD_INVALID
-    assert (int(reason.OUT_OF_BOUNDS) << 2) | TERMINAL == state.OUT_OF_BOUNDS
+    assert int(reason.FIELD_INVALID) == int(state.FIELD_INVALID) == (1 << 2) | TERMINAL
+    assert int(reason.OUT_OF_BOUNDS) == int(state.OUT_OF_BOUNDS) == (4 << 2) | TERMINAL
+    assert reason.SNAPSHOT_EQUATOR == 7 << 2
     for code in (state.FIELD_INVALID, state.OUT_OF_BOUNDS, state.INSIDE_RADIUS):
         assert code & TERMINAL
     assert not state.VALID & TERMINAL

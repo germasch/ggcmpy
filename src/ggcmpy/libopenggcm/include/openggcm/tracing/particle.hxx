@@ -24,39 +24,32 @@ constexpr std::int32_t state_gca = 1;
 constexpr std::int32_t state_terminal = 2;
 constexpr std::int32_t state_info_shift = 2;
 
-constexpr std::int32_t make_state(std::int32_t info, bool terminal,
-                                  bool gca = false)
-{
-  return (info << state_info_shift) | (terminal ? state_terminal : 0) |
-         (gca ? state_gca : 0);
-}
-
-// Info of a row: for a TERMINAL row, why the trajectory stopped; otherwise, why
-// the row was recorded as a snapshot. The numbers are unique across both uses.
+// Info of a row, already shifted into place, so the values are state codes: for
+// a TERMINAL row, why the trajectory stopped (with TERMINAL set); otherwise,
+// why the row was recorded as a snapshot. The values are unique across both
+// uses.
 enum class reason : std::int32_t
 {
-  FIELD_INVALID = 1,     // B or E is not finite: left the domain
-  GCA_VIOLATED = 2,      // |E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max
-  SOLVER_FAILED = 3,     // the ODE solver failed
-  OUT_OF_BOUNDS = 4,     // outside the box of a box_event
-  INSIDE_RADIUS = 5,     // |r| < R, for a radius_event
-  SNAPSHOT_INTERVAL = 6, // a snapshot at a fixed interval of steps
-  SNAPSHOT_EQUATOR = 7,  // a snapshot at a crossing of z = 0
+  // B or E is not finite: left the domain
+  FIELD_INVALID = (1 << state_info_shift) | state_terminal,
+  // |E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max
+  GCA_VIOLATED = (2 << state_info_shift) | state_terminal,
+  SOLVER_FAILED =
+      (3 << state_info_shift) | state_terminal, // the ODE solver failed
+  OUT_OF_BOUNDS = (4 << state_info_shift) | state_terminal, // box_event
+  INSIDE_RADIUS = (5 << state_info_shift) | state_terminal, // radius_event
+  SNAPSHOT_INTERVAL = 6 << state_info_shift, // at a fixed interval of steps
+  SNAPSHOT_EQUATOR = 7 << state_info_shift,  // at a crossing of z = 0
 };
 
 enum class state_type : std::int32_t
 {
-  VALID = make_state(0, false),
-  FIELD_INVALID =
-      make_state(static_cast<std::int32_t>(reason::FIELD_INVALID), true),
-  GCA_VIOLATED =
-      make_state(static_cast<std::int32_t>(reason::GCA_VIOLATED), true),
-  SOLVER_FAILED =
-      make_state(static_cast<std::int32_t>(reason::SOLVER_FAILED), true),
-  OUT_OF_BOUNDS =
-      make_state(static_cast<std::int32_t>(reason::OUT_OF_BOUNDS), true),
-  INSIDE_RADIUS =
-      make_state(static_cast<std::int32_t>(reason::INSIDE_RADIUS), true),
+  VALID = 0,
+  FIELD_INVALID = static_cast<std::int32_t>(reason::FIELD_INVALID),
+  GCA_VIOLATED = static_cast<std::int32_t>(reason::GCA_VIOLATED),
+  SOLVER_FAILED = static_cast<std::int32_t>(reason::SOLVER_FAILED),
+  OUT_OF_BOUNDS = static_cast<std::int32_t>(reason::OUT_OF_BOUNDS),
+  INSIDE_RADIUS = static_cast<std::int32_t>(reason::INSIDE_RADIUS),
 };
 
 inline bool is_terminal(state_type s)
@@ -73,8 +66,8 @@ inline state_type snapshot_state(state_type s, reason c)
   {
     return s;
   }
-  return static_cast<state_type>(
-      (v & state_gca) | (static_cast<std::int32_t>(c) << state_info_shift));
+  return static_cast<state_type>((v & state_gca) |
+                                 static_cast<std::int32_t>(c));
 }
 
 class particles

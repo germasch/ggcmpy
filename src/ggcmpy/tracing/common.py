@@ -32,26 +32,25 @@ INFO_SHIFT = 2
 
 class reason(IntEnum):
     """
-    Info of a row: for a TERMINAL row, why the trajectory stopped; otherwise, why the
-    row was recorded as a snapshot. The numbers are unique across both uses.
+    Info of a row, already shifted into place, so the values are state codes: for a
+    TERMINAL row, why the trajectory stopped (with TERMINAL set); otherwise, why the
+    row was recorded as a snapshot. The values are unique across both uses.
     """
 
-    FIELD_INVALID = (
-        1  # B, E or JB is not finite: left the domain, or inside the inner sphere
-    )
-    GCA_VIOLATED = 2  # |E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max
-    SOLVER_FAILED = 3  # the ODE solver failed
-    OUT_OF_BOUNDS = 4  # outside the box of a box_event
-    INSIDE_RADIUS = 5  # |r| < R, for a radius_event
-    SNAPSHOT_INTERVAL = 6  # a snapshot at a fixed interval of steps or time
-    SNAPSHOT_EQUATOR = 7  # a snapshot at a crossing of z = 0
+    # B, E or JB is not finite: left the domain, or inside the inner sphere
+    FIELD_INVALID = (1 << INFO_SHIFT) | TERMINAL
+    # |E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max
+    GCA_VIOLATED = (2 << INFO_SHIFT) | TERMINAL
+    SOLVER_FAILED = (3 << INFO_SHIFT) | TERMINAL  # the ODE solver failed
+    OUT_OF_BOUNDS = (4 << INFO_SHIFT) | TERMINAL  # outside the box of a box_event
+    INSIDE_RADIUS = (5 << INFO_SHIFT) | TERMINAL  # |r| < R, for a radius_event
+    SNAPSHOT_INTERVAL = 6 << INFO_SHIFT  # at a fixed interval of steps or time
+    SNAPSHOT_EQUATOR = 7 << INFO_SHIFT  # at a crossing of z = 0
 
 
-def make_state(info: int = 0, *, terminal: bool = False, gca: bool = False) -> int:
-    """The state integer for the given info, terminal and GCA bits."""
-    return (
-        (int(info) << INFO_SHIFT) | (TERMINAL if terminal else 0) | (GCA if gca else 0)
-    )
+def make_state(code: int = 0, *, gca: bool = False) -> int:
+    """The state of a reason (or 0 for a valid row), with the GCA bit if gca."""
+    return int(code) | (GCA if gca else 0)
 
 
 class state(IntEnum):
@@ -60,12 +59,12 @@ class state(IntEnum):
     e.g. state.VALID | GCA.
     """
 
-    VALID = make_state()  # the trajectory continues
-    FIELD_INVALID = make_state(reason.FIELD_INVALID, terminal=True)
-    GCA_VIOLATED = make_state(reason.GCA_VIOLATED, terminal=True)
-    SOLVER_FAILED = make_state(reason.SOLVER_FAILED, terminal=True)
-    OUT_OF_BOUNDS = make_state(reason.OUT_OF_BOUNDS, terminal=True)
-    INSIDE_RADIUS = make_state(reason.INSIDE_RADIUS, terminal=True)
+    VALID = 0  # the trajectory continues
+    FIELD_INVALID = int(reason.FIELD_INVALID)
+    GCA_VIOLATED = int(reason.GCA_VIOLATED)
+    SOLVER_FAILED = int(reason.SOLVER_FAILED)
+    OUT_OF_BOUNDS = int(reason.OUT_OF_BOUNDS)
+    INSIDE_RADIUS = int(reason.INSIDE_RADIUS)
 
 
 def mark_snapshot(codes: np.ndarray | int, c: reason) -> np.ndarray:
@@ -74,7 +73,7 @@ def mark_snapshot(codes: np.ndarray | int, c: reason) -> np.ndarray:
     and keep their GCA bit.
     """
     codes = np.asarray(codes, dtype=int)
-    marked = (codes & GCA) | (int(c) << INFO_SHIFT)
+    marked = (codes & GCA) | int(c)
     return np.where(codes & TERMINAL, codes, marked)
 
 
