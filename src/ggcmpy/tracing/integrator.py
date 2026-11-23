@@ -25,7 +25,6 @@ from ggcmpy.tracing.common import (
     Event,
     make_state,
     mark_snapshot,
-    reason,
     state,
 )
 
@@ -330,7 +329,7 @@ class gc_integrator:
                 [
                     df.assign(
                         state=mark_snapshot(
-                            df["state"].to_numpy(), reason.SNAPSHOT_INTERVAL
+                            df["state"].to_numpy(), state.SNAPSHOT_INTERVAL
                         )
                     )
                 ]
@@ -461,7 +460,7 @@ class gc_integrator:
                 sol.y_events[-1].T,
                 np.full(
                     len(sol.t_events[-1]),
-                    make_state(reason.SNAPSHOT_EQUATOR),
+                    make_state(state.SNAPSHOT_EQUATOR),
                     dtype=int,
                 ),
             )

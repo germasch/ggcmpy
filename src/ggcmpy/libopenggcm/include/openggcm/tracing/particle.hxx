@@ -19,17 +19,17 @@ namespace tracing
 // ggcmpy.tracing.common:
 //   bit 0      GCA: a guiding-center row
 //   bit 1      TERMINAL: the row stops the trajectory
-//   bits 2..   info: the reason (see reason)
+//   bits 2..   info: the reason (see state_type)
 constexpr std::int32_t state_gca = 1;
 constexpr std::int32_t state_terminal = 2;
 constexpr std::int32_t state_info_shift = 2;
 
-// Info of a row, already shifted into place, so the values are state codes: for
-// a TERMINAL row, why the trajectory stopped (with TERMINAL set); otherwise,
-// why the row was recorded as a snapshot. The values are unique across both
-// uses.
-enum class reason : std::int32_t
+// State of a row, for particles and guiding centers alike, and for snapshots.
+// The values are already shifted into place: a terminal reason has the TERMINAL
+// bit set, a snapshot reason does not. The values are unique across both uses.
+enum class state_type : std::int32_t
 {
+  VALID = 0,
   // B or E is not finite: left the domain
   FIELD_INVALID = (1 << state_info_shift) | state_terminal,
   // |E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max
@@ -42,16 +42,6 @@ enum class reason : std::int32_t
   SNAPSHOT_EQUATOR = 7 << state_info_shift,  // at a crossing of z = 0
 };
 
-enum class state_type : std::int32_t
-{
-  VALID = 0,
-  FIELD_INVALID = static_cast<std::int32_t>(reason::FIELD_INVALID),
-  GCA_VIOLATED = static_cast<std::int32_t>(reason::GCA_VIOLATED),
-  SOLVER_FAILED = static_cast<std::int32_t>(reason::SOLVER_FAILED),
-  OUT_OF_BOUNDS = static_cast<std::int32_t>(reason::OUT_OF_BOUNDS),
-  INSIDE_RADIUS = static_cast<std::int32_t>(reason::INSIDE_RADIUS),
-};
-
 inline bool is_terminal(state_type s)
 {
   return static_cast<std::int32_t>(s) & state_terminal;
@@ -59,7 +49,7 @@ inline bool is_terminal(state_type s)
 
 // State of a snapshot row: a TERMINAL state is kept, any other gets the
 // snapshot reason as info and keeps its GCA bit.
-inline state_type snapshot_state(state_type s, reason c)
+inline state_type snapshot_state(state_type s, state_type c)
 {
   auto v = static_cast<std::int32_t>(s);
   if (v & state_terminal)

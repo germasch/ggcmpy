@@ -9,8 +9,8 @@ for stopped and snapshot rows:
 
     bit 0         GCA: 1 for a guiding-center row, 0 for a particle row
     bit 1         TERMINAL: 1 if the row stops the trajectory (later integration ignores it)
-    bits 2 and up info: for a TERMINAL row, the reason (reason); otherwise, the
-                  reason that made the row a snapshot (reason), or 0
+    bits 2 and up info: the reason, a state member: for a TERMINAL row, why the
+                  trajectory stopped; otherwise, why the row is a snapshot
 
 An event is a callable event(t, r) -> state, with r the position in the same units
 as the particle positions (not scaled by scale_r). A result with TERMINAL set stops the
@@ -30,13 +30,20 @@ TERMINAL = 2
 INFO_SHIFT = 2
 
 
-class reason(IntEnum):
+def make_state(code: int = 0, *, gca: bool = False) -> int:
+    """The state of a code (0 for a valid row, or a state member), with the GCA bit if gca."""
+    return int(code) | (GCA if gca else 0)
+
+
+class state(IntEnum):
     """
-    Info of a row, already shifted into place, so the values are state codes: for a
-    TERMINAL row, why the trajectory stopped (with TERMINAL set); otherwise, why the
-    row was recorded as a snapshot. The values are unique across both uses.
+    State of a row, for particles and guiding centers alike, and for snapshots. A
+    guiding-center row has the GCA bit set as well, e.g. state.VALID | GCA. The values
+    are already shifted into place: a terminal reason has TERMINAL set, a snapshot
+    reason does not. The values are unique across both uses.
     """
 
+    VALID = 0  # the trajectory continues
     # B, E or JB is not finite: left the domain, or inside the inner sphere
     FIELD_INVALID = (1 << INFO_SHIFT) | TERMINAL
     # |E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max
@@ -48,26 +55,7 @@ class reason(IntEnum):
     SNAPSHOT_EQUATOR = 7 << INFO_SHIFT  # at a crossing of z = 0
 
 
-def make_state(code: int = 0, *, gca: bool = False) -> int:
-    """The state of a reason (or 0 for a valid row), with the GCA bit if gca."""
-    return int(code) | (GCA if gca else 0)
-
-
-class state(IntEnum):
-    """
-    State of a particle (Boris) row. A guiding-center row has the GCA bit set as well,
-    e.g. state.VALID | GCA.
-    """
-
-    VALID = 0  # the trajectory continues
-    FIELD_INVALID = int(reason.FIELD_INVALID)
-    GCA_VIOLATED = int(reason.GCA_VIOLATED)
-    SOLVER_FAILED = int(reason.SOLVER_FAILED)
-    OUT_OF_BOUNDS = int(reason.OUT_OF_BOUNDS)
-    INSIDE_RADIUS = int(reason.INSIDE_RADIUS)
-
-
-def mark_snapshot(codes: np.ndarray | int, c: reason) -> np.ndarray:
+def mark_snapshot(codes: np.ndarray | int, c: state) -> np.ndarray:
     """
     State of snapshot rows: TERMINAL rows keep their reason; the others get c as info,
     and keep their GCA bit.
