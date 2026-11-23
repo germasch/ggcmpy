@@ -3,6 +3,7 @@ from __future__ import annotations
 import pandas as pd
 
 from ggcmpy.tracing.boris_push import particles_cxx_from_pandas, particles_cxx_to_pandas
+from ggcmpy.tracing.common import state
 
 
 def test_particles_cxx():
@@ -16,7 +17,7 @@ def test_particles_cxx():
             "uy": [0.0, 1.0, 0.0],
             "uz": [0.0, 0.0, 1.0],
             "id": [0, 1, 2],
-            "state": [0, 1, 0],
+            "state": [0, int(state.FIELD_INVALID), 0],
         }
     )
     prts = particles_cxx_from_pandas(prts_df)
@@ -37,7 +38,7 @@ def test_particles_cxx_state_roundtrip():
             "uy": [0.0, 1.0],
             "uz": [0.0, 0.0],
             "id": [0, 1],
-            "state": [0, 1],
+            "state": [0, int(state.OUT_OF_BOUNDS)],
         }
     )
     prts = particles_cxx_from_pandas(prts_df)

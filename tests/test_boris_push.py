@@ -7,7 +7,7 @@ import pytest
 from ggcmpy import constants
 from ggcmpy.tracing import emfields
 from ggcmpy.tracing.boris_push import boris_push_cxx, boris_push_python
-from ggcmpy.tracing.common import state
+from ggcmpy.tracing.common import make_state, state
 from ggcmpy.tracing.events import (
     box_event_cxx,
     box_event_python,
@@ -41,6 +41,7 @@ def test_boris_python_stops_at_nan_field():
             "uy": [0.0],
             "uz": [0.0],
             "id": [0],
+            "state": [make_state()],
         }
     )
     pusher = boris_push_python(wall_fields())
@@ -76,6 +77,7 @@ def _one_particle(x: list[float], u: list[float]) -> pd.DataFrame:
             "uy": [u[1]],
             "uz": [u[2]],
             "id": [0],
+            "state": [make_state()],
         }
     )
 
@@ -195,3 +197,15 @@ def test_boris_cxx_keeps_fields_alive():
     out, _ = pusher.push(prts_df, t_final=1e-9, max_steps=10, dt_max=1e-12)
 
     assert np.all(np.isfinite(out[["x", "y", "z"]].to_numpy()))
+
+
+@pytest.mark.parametrize("pusher_cls", [boris_push_python, boris_push_cxx])
+def test_push_checks_the_seed_state(pusher_cls):
+    fields = emfields.uniform_cxx(B_0=[0.0, 0.0, 1.0e-6])
+    pusher = pusher_cls(fields, constants.e, constants.m_e)
+    prts_df = _one_particle([0.0, 0.0, 0.0], [0.5, 0.0, 0.0])
+    with pytest.raises(ValueError, match="state column"):
+        pusher.push(prts_df.drop(columns="state"), t_final=1e-9, max_steps=1)
+    gca_df = prts_df.assign(state=make_state(gca=True))
+    with pytest.raises(ValueError, match="particle"):
+        pusher.push(gca_df, t_final=1e-9, max_steps=1)

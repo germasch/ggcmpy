@@ -13,7 +13,13 @@ import pandas as pd
 
 from ggcmpy import _openggcm, constants  # type: ignore[attr-defined]
 from ggcmpy.tracing import emfields
-from ggcmpy.tracing.common import Event, is_valid, mark_snapshot, state
+from ggcmpy.tracing.common import (
+    Event,
+    is_valid,
+    mark_snapshot,
+    require_state,
+    state,
+)
 
 # pylint: disable=C0103,I1101
 
@@ -69,7 +75,7 @@ class boris_push_python:
         Pushes the particles in `prts_df` from their current state.
 
         Args:
-            prts_df (pd.DataFrame): DataFrame containing particle states with columns ['time', 'x', 'y', 'z', 'ux', 'uy', 'uz'].
+            prts_df (pd.DataFrame): DataFrame containing particle states with columns ['id', 'time', 'x', 'y', 'z', 'ux', 'uy', 'uz', 'state'], the GCA bit of state clear.
             t_final (float | None): Final time to push the particles to.
             max_steps (int | None): Maximum number of steps to take.
             dt_max (float | None): Maximum time step for the integration.
@@ -87,9 +93,8 @@ class boris_push_python:
 
         assert t_final is not None or max_steps is not None
 
+        require_state(prts_df, gca=False, who="boris_push_python.push")
         prts_df = prts_df.copy()  # don't modify input
-        if "state" not in prts_df:
-            prts_df["state"] = np.full(len(prts_df), state.VALID, dtype=int)
         snapshots = []
 
         for n in range(len(prts_df)):
@@ -248,10 +253,8 @@ def particles_cxx_to_pandas(prts: _openggcm.tracing.particles) -> pd.DataFrame:
 
 
 def particles_cxx_from_pandas(df: pd.DataFrame) -> _openggcm.tracing.particles:
-    if "state" in df:
-        states = df["state"].to_numpy(dtype=np.int32)
-    else:
-        states = np.full(len(df), state.VALID, dtype=np.int32)
+    require_state(df, gca=False, who="particles_cxx_from_pandas")
+    states = df["state"].to_numpy(dtype=np.int32)
     return _openggcm.tracing.particles(
         df["id"].to_numpy(),
         df["time"].to_numpy(),
@@ -278,7 +281,7 @@ class boris_push_cxx(_openggcm.tracing.boris):  # type: ignore[misc]
         Pushes the particles in `prts_df` from their current state.
 
         Args:
-            prts_df (pd.DataFrame): DataFrame containing particle states with columns ['time', 'x', 'y', 'z', 'ux', 'uy', 'uz'].
+            prts_df (pd.DataFrame): DataFrame containing particle states with columns ['id', 'time', 'x', 'y', 'z', 'ux', 'uy', 'uz', 'state'], the GCA bit of state clear.
             t_final (float | None): Final time to push the particles to.
             max_steps (int | None): Maximum number of steps to take.
             dt_max (float | None): Maximum time step for the integration.
