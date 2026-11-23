@@ -13,6 +13,7 @@ import pandas as pd
 
 from ggcmpy import constants
 from ggcmpy.tracing import emfields
+from ggcmpy.tracing.common import GCA
 
 # pylint: disable=C0103
 
@@ -97,8 +98,22 @@ def to_guiding_center(
 ) -> pd.DataFrame:
     """
     Calculate the guiding center position for each row of a trajectory DataFrame.
+
+    The output rows get the GCA bit in state. A row keeps its info (a stopped particle
+    stays stopped, a snapshot keeps its reason); rows without a state column count as
+    valid. Input rows that already have the GCA bit are an error.
     """
+    codes = (
+        df["state"].to_numpy(dtype=int)
+        if "state" in df
+        else np.zeros(len(df), dtype=int)
+    )
+    if np.any(codes & GCA):
+        msg = "to_guiding_center: rows already have the GCA bit set"
+        raise ValueError(msg)
     calc_gc = calc_guiding_center(
         fields, q, m, scale_B=scale_B, scale_E=scale_E, scale_r=scale_r
     )
-    return pd.DataFrame(df.apply(calc_gc, axis=1, result_type="expand"))
+    gc = pd.DataFrame(df.apply(calc_gc, axis=1, result_type="expand"))
+    gc["state"] = codes | GCA
+    return gc

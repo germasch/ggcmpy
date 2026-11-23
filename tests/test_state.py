@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from ggcmpy import constants
-from ggcmpy.tracing import emfields, integrator
+from ggcmpy.tracing import emfields, guiding_center, integrator
 from ggcmpy.tracing.common import (
     GCA,
     INFO_SHIFT,
@@ -82,3 +82,35 @@ def test_gc_snapshots_carry_gca_and_criterion():
     assert final.state.iloc[0] == state.VALID | GCA
     assert len(snaps) > 0
     assert set(snaps.state) == {make_state(state.SNAPSHOT_EQUATOR, gca=True)}
+
+
+def test_to_guiding_center_sets_gca_and_keeps_info():
+    fields = emfields.uniform_cxx(B_0=[0.0, 0.0, 1.0e-6])
+    prts = pd.DataFrame(
+        [
+            [0, 0.0, 0.0, 0.0, 0.0, 1.0e-3, 0.0, 0.0, state.VALID],
+            [1, 0.0, 0.0, 0.0, 0.0, 1.0e-3, 0.0, 0.0, state.OUT_OF_BOUNDS],
+            [2, 0.0, 0.0, 0.0, 0.0, 1.0e-3, 0.0, 0.0, state.SNAPSHOT_EQUATOR],
+        ],
+        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz", "state"],
+    )
+    gc = guiding_center.to_guiding_center(
+        prts, q=-constants.e, m=constants.m_e, fields=fields
+    )
+    assert gc.state.tolist() == [
+        state.VALID | GCA,
+        state.OUT_OF_BOUNDS | GCA,
+        state.SNAPSHOT_EQUATOR | GCA,
+    ]
+
+
+def test_to_guiding_center_rejects_gca_input():
+    fields = emfields.uniform_cxx(B_0=[0.0, 0.0, 1.0e-6])
+    prts = pd.DataFrame(
+        [[0, 0.0, 0.0, 0.0, 0.0, 1.0e-3, 0.0, 0.0, state.VALID | GCA]],
+        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz", "state"],
+    )
+    with pytest.raises(ValueError, match="GCA bit"):
+        guiding_center.to_guiding_center(
+            prts, q=-constants.e, m=constants.m_e, fields=fields
+        )
