@@ -53,7 +53,8 @@ class calc_guiding_center:
         """
         Calculate the guiding center position for a given time, position and velocity.
 
-        Returns (x_gc, y_gc, z_gc, u_par, mu).
+        Returns (x_gc, y_gc, z_gc, u_par, mu), with mu dimensionless: the magnetic
+        moment in units of m c^2 / scale_B.
         """
         B = self.scale_B * self.fields.B(t, x)
         B_mag = np.linalg.norm(B)
@@ -68,7 +69,8 @@ class calc_guiding_center:
         b_unit = B / B_mag
         u_par = np.dot(u, b_unit)
         u_perp = u - u_par * b_unit
-        mu = 0.5 * self.m * constants.c**2 * np.linalg.norm(u_perp) ** 2 / B_mag
+        # mu in units of m c^2 / scale_B, ie. mu = 0.5 m c^2 u_perp^2 / B in SI
+        mu = 0.5 * np.linalg.norm(u_perp) ** 2 * self.scale_B / B_mag
         return x_gc[0], x_gc[1], x_gc[2], u_par, mu
 
 

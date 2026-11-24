@@ -372,8 +372,8 @@ class gc_integrator:
     The fields are given in grid units, as for the particle integrators: positions
     in units of scale_r, B in units of scale_B and E in units of scale_E. The
     rescaling is done here, and DataFrames are in grid units (columns id, time, x,
-    y, z, u0, u1, u2, state, where u0 = u_par = gamma v_par / c and u1 = mu; u2 is not
-    used yet). The fields must provide
+    y, z, u0, u1, u2, state, where u0 = u_par = gamma v_par / c, u1 = the magnetic
+    moment mu in units of m c^2 / scale_B, and u2 is not used yet). The fields must provide
     JB, the Jacobian of B with JB[i, j] = dB_i / dx_j in grid units (e.g.
     emfields.yee_tsc_python).
 
@@ -410,6 +410,11 @@ class gc_integrator:
         self._scale_B = scale_B
         self._scale_E = scale_E
         self._scale_r = scale_r
+
+    @property
+    def _mu_unit(self) -> float:
+        """The unit of mu in the frames, m c^2 / scale_B, in J/T."""
+        return float(self.m * constants.c**2 / self._scale_B)
 
     def B(self, t: float, r: np.ndarray) -> np.ndarray:
         return self._scale_B * np.asarray(self._fields.B(t, r / self._scale_r))
@@ -482,7 +487,7 @@ class gc_integrator:
         the Boris pusher. A guiding center stops at the first event that is not VALID,
         with that state. The built-in FIELD_INVALID and GCA_VIOLATED stops apply as well.
 
-        gcs_df has columns id, time, x, y, z (the guiding-center position), u0 = u_par, u1 = mu, u2 (not read), state (with the GCA bit set), as returned by
+        gcs_df has columns id, time, x, y, z (the guiding-center position), u0 = u_par, u1 = mu (in units of m c^2 / scale_B), u2 (not read), state (with the GCA bit set), as returned by
         guiding_center.to_guiding_center, in grid units. Returns (final_df,
         snapshots_df) in the same units, with a state column (state). Each
         particle stops at its first event: invalid field data, or a GCA violation
@@ -504,7 +509,7 @@ class gc_integrator:
                     self._scale_r * row.y,
                     self._scale_r * row.z,
                     constants.c * u_par_mu[i, 0],
-                    u_par_mu[i, 1],
+                    u_par_mu[i, 1] * self._mu_unit,
                 ]
             )
             if snapshot_interval is None:
@@ -591,7 +596,7 @@ class gc_integrator:
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """
         Integrate one particle in SI units, stopping at its first event. Returns the
-        samples in grid units (positions, dimensionless u0 = u_par, u1 = mu, state), and the states
+        samples in grid units (positions, dimensionless u0 = u_par and u1 = mu, state), and the states
         at z = 0 crossings if equator is set (empty otherwise).
         """
         t0, t_final = t_eval[0], t_eval[-1]
@@ -703,6 +708,7 @@ class gc_integrator:
         y = y.T.copy()
         y[:, 0:3] /= self._scale_r
         y[:, 3] /= constants.c
+        y[:, 4] /= self._mu_unit
         df = pd.DataFrame(y, columns=self._columns)
         df["u2"] = np.nan  # not used yet
         df.insert(0, "time", np.asarray(t, dtype=float))
