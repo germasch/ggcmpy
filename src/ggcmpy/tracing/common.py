@@ -19,8 +19,9 @@ guiding centers alike, and the GCA bit of state says how to read them:
                         normalized momentum u = gamma v / c
     guiding-center row  (x, y, z) the guiding-center position, u0 = u_par = gamma
                         v_par / c, u1 = mu, the magnetic moment in units of m c^2 /
-                        scale_B (dimensionless); u2 is not used yet
-                        (it is to hold the gyrophase), and is not to be relied on
+                        scale_B (dimensionless); u2 = phi, the gyrophase
+                        (see guiding_center.py). to_guiding_center sets it;
+                        gc_integrator does not advance it yet and writes NaN
 
 particle_u and gca_u read u of a frame, and check the GCA bit.
 

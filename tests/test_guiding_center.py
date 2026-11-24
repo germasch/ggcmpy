@@ -86,3 +86,113 @@ def test_gc_integrator_keeps_mu_in_its_units():
     final, _ = gc.integrate(seed, 1.0e-3)
     assert final.u1.iloc[0] == pytest.approx(mu, rel=1e-12)
     assert final.u0.iloc[0] == pytest.approx(0.2, rel=1e-9)
+
+
+R_E = constants.radius_earth
+
+
+def _dipole_particles(n: int = 20, seed: int = 0, speed: float = 0.8) -> pd.DataFrame:
+    """particles at 4-8 R_E in an Earth dipole, |u| = speed, SI units"""
+    rng = np.random.default_rng(seed)
+    r = rng.uniform(4.0, 8.0, n) * R_E
+    th = rng.uniform(0.5, np.pi - 0.5, n)
+    ph = rng.uniform(0.0, 2.0 * np.pi, n)
+    x = np.column_stack(
+        (r * np.sin(th) * np.cos(ph), r * np.sin(th) * np.sin(ph), r * np.cos(th))
+    )
+    u = rng.normal(size=(n, 3))
+    u *= speed / np.linalg.norm(u, axis=1)[:, None]
+    df = pd.DataFrame(np.column_stack((np.arange(n), np.zeros(n), x, u)))
+    df.columns = ["id", "time", "x", "y", "z", "u0", "u1", "u2"]
+    df["state"] = make_state()
+    return df
+
+
+def test_from_guiding_center_inverts_to_guiding_center():
+    """particle -> guiding center -> particle recovers x and u, though B differs
+    between the particle and the guiding center"""
+    fields = emfields.dipole_python(np.array([0.0, 0.0, -8.0e22]))
+    q, m = -constants.e, constants.m_e
+    prts = _dipole_particles()
+    gc = guiding_center.to_guiding_center(prts, q, m, fields)
+    assert (gc.state & 1 == 1).all()
+    back = guiding_center.from_guiding_center(gc, q, m, fields)
+
+    cols = ["x", "y", "z", "u0", "u1", "u2"]
+    assert (back.state == prts.state).all()
+    assert (back[["id", "time"]] == prts[["id", "time"]]).all().all()
+    # the gyroradius is ~ 1e4 m here, positions are ~ 1e7 m
+    np.testing.assert_allclose(back[cols[:3]], prts[cols[:3]], rtol=0, atol=1e-6)
+    np.testing.assert_allclose(back[cols[3:]], prts[cols[3:]], rtol=0, atol=1e-12)
+
+
+def test_to_guiding_center_inverts_from_guiding_center():
+    """guiding center -> particle -> guiding center recovers the row, phase included"""
+    fields = emfields.dipole_python(np.array([0.0, 0.0, -8.0e22]))
+    q, m = constants.e, constants.m_p
+    # protons need a lower speed than electrons for the same gyroradius
+    gc = guiding_center.to_guiding_center(
+        _dipole_particles(seed=1, speed=0.005), q, m, fields
+    )
+    gc_back = guiding_center.to_guiding_center(
+        guiding_center.from_guiding_center(gc, q, m, fields), q, m, fields
+    )
+    np.testing.assert_allclose(gc_back[["x", "y", "z"]], gc[["x", "y", "z"]], atol=1e-6)
+    np.testing.assert_allclose(gc_back.u0, gc.u0, atol=1e-12)
+    np.testing.assert_allclose(gc_back.u1, gc.u1, rtol=1e-10)
+    dphi = np.angle(np.exp(1j * (gc_back.u2 - gc.u2)))
+    np.testing.assert_allclose(dphi, 0.0, atol=1e-10)
+
+
+@pytest.mark.parametrize("q", [constants.e, -constants.e])
+def test_gyrophase_advances_with_the_gyrofrequency(q):
+    """phi' = -q B / (gamma m): electrons gyrate the other way round than ions"""
+    m = constants.m_e
+    B_0 = 1e-8
+    fields = emfields.uniform_cxx(B_0=np.array([0.0, 0.0, B_0]))
+    u0 = np.array([0.1, 0.0, 0.05])
+    gamma = np.sqrt(1.0 + u0 @ u0)
+    om = -q * B_0 / (gamma * m)
+    prts = pd.DataFrame(
+        [[0, 0.0, 0.0, 0.0, 0.0, *u0, make_state()]],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
+    )
+    boris = integrator.boris_cxx(fields, q, m)
+    _, df = boris.integrate(
+        prts,
+        t_final=2.5 * 2 * np.pi / abs(om),
+        dt_max_gyro=0.01,
+        snapshot_interval_steps=1,
+    )
+    gc = guiding_center.to_guiding_center(df, q, m, fields)
+    phi = np.unwrap(gc.u2.to_numpy())
+    slope = np.polyfit(gc.time, phi, 1)[0]
+    assert slope == pytest.approx(om, rel=1e-3)
+
+
+def test_from_guiding_center_needs_a_gyrophase_and_gca_rows():
+    fields = emfields.uniform_cxx(B_0=np.array([0.0, 0.0, 1e-8]))
+    columns = ["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"]
+    no_phase = pd.DataFrame(
+        [[0, 0.0, 0.0, 0.0, 0.0, 0.1, 1e-3, np.nan, make_state(gca=True)]],
+        columns=columns,
+    )
+    with pytest.raises(ValueError, match="gyrophase"):
+        guiding_center.from_guiding_center(
+            no_phase, -constants.e, constants.m_e, fields
+        )
+    particle = no_phase.assign(u2=0.0, state=make_state())
+    with pytest.raises(ValueError, match="from_guiding_center"):
+        guiding_center.from_guiding_center(
+            particle, -constants.e, constants.m_e, fields
+        )
+
+
+def test_gyrophase_is_not_defined_for_b_along_x():
+    fields = emfields.uniform_cxx(B_0=np.array([1e-8, 0.0, 0.0]))
+    prts = pd.DataFrame(
+        [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.0, make_state()]],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
+    )
+    with pytest.raises(ValueError, match="parallel to the x axis"):
+        guiding_center.to_guiding_center(prts, -constants.e, constants.m_e, fields)

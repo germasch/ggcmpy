@@ -1,7 +1,21 @@
 """
 guiding_center.py
 
-Calculation of guiding center positions along particle trajectories.
+Conversion between particle rows and guiding-center rows, in both directions.
+
+The two conversions are exact inverses of each other (up to the tolerance of a fixed
+point iteration). The guiding-center row (x_gc, u_par, mu, phi) is defined from the
+particle (x, u) by
+
+    x_gc   = x + (c / (q/m B(x))) u x b(x)             B, b at the particle
+    u_par  = u . b(x_gc)                               B, b at the guiding center
+    mu     = 0.5 |u_perp|^2 / B(x_gc),   u_perp = u - u_par b(x_gc)
+    phi    = angle of u_perp from e1 towards e2,       (e1, e2, b(x_gc)) right-handed
+
+with e1 = unit(b x xhat) and e2 = b x e1. The inverse first rebuilds u from
+(u_par, mu, phi) with the fields at the guiding center only, and then solves the first
+equation for x, which has B(x) on the right hand side, by iterating. The iteration
+contracts by about rho / L, the gyroradius over the field's scale length.
 """
 
 from __future__ import annotations
@@ -11,9 +25,29 @@ import pandas as pd
 
 from ggcmpy import constants
 from ggcmpy.tracing import emfields
-from ggcmpy.tracing.common import GCA, particle_u
+from ggcmpy.tracing.common import GCA, U_COLUMNS, particle_u, require_state
 
 # pylint: disable=C0103
+
+# the gyrophase basis is e1 = unit(b x xhat), which is not defined for b || xhat
+_BASIS_EPS = 1e-8
+_FIXED_POINT_RTOL = 1e-13  # relative to the gyroradius
+_FIXED_POINT_MAX_ITER = 100
+
+
+def gyro_basis(b_unit: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """
+    The unit vectors (e1, e2) perpendicular to b_unit that the gyrophase is measured
+    against: e1 = unit(b x xhat), e2 = b x e1, so that (e1, e2, b) is right-handed.
+    For b along z this is e1 = yhat, e2 = -xhat.
+    """
+    e1 = np.cross(b_unit, [1.0, 0.0, 0.0])
+    norm = np.linalg.norm(e1)
+    if norm < _BASIS_EPS:
+        msg = "gyrophase is not defined for B parallel to the x axis"
+        raise ValueError(msg)
+    e1 /= norm
+    return e1, np.cross(b_unit, e1)
 
 
 class calc_guiding_center:
@@ -40,21 +74,21 @@ class calc_guiding_center:
 
     def __call__(
         self, t: float, x: np.ndarray, u: np.ndarray
-    ) -> tuple[float, float, float, float, float]:
+    ) -> tuple[float, float, float, float, float, float]:
         """
-        Calculate the guiding center (x_gc, y_gc, z_gc, u_par, mu) of a particle at time
-        t, with position x and normalized momentum u.
+        Calculate the guiding center (x_gc, y_gc, z_gc, u_par, mu, phi) of a particle at
+        time t, with position x and normalized momentum u.
         """
         return self._to_guiding_center(t, x, u)
 
     def _to_guiding_center(
         self, t: float, x: np.ndarray, u: np.ndarray
-    ) -> tuple[float, float, float, float, float]:
+    ) -> tuple[float, float, float, float, float, float]:
         """
         Calculate the guiding center position for a given time, position and velocity.
 
-        Returns (x_gc, y_gc, z_gc, u_par, mu), with mu dimensionless: the magnetic
-        moment in units of m c^2 / scale_B.
+        Returns (x_gc, y_gc, z_gc, u_par, mu, phi), with mu dimensionless: the magnetic
+        moment in units of m c^2 / scale_B, and phi the gyrophase in (-pi, pi].
         """
         B = self.scale_B * self.fields.B(t, x)
         B_mag = np.linalg.norm(B)
@@ -71,7 +105,43 @@ class calc_guiding_center:
         u_perp = u - u_par * b_unit
         # mu in units of m c^2 / scale_B, ie. mu = 0.5 m c^2 u_perp^2 / B in SI
         mu = 0.5 * np.linalg.norm(u_perp) ** 2 * self.scale_B / B_mag
-        return x_gc[0], x_gc[1], x_gc[2], u_par, mu
+        e1, e2 = gyro_basis(b_unit)
+        phi = np.arctan2(np.dot(u_perp, e2), np.dot(u_perp, e1))
+        return x_gc[0], x_gc[1], x_gc[2], u_par, mu, phi
+
+    def to_particle(
+        self, t: float, x_gc: np.ndarray, u_par: float, mu: float, phi: float
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        The inverse of __call__: the particle position x and normalized momentum u for
+        the guiding center x_gc (in units of scale_r) with u_par, mu (in units of
+        m c^2 / scale_B) and gyrophase phi at time t.
+        """
+        B = self.scale_B * self.fields.B(t, x_gc)
+        B_mag = np.linalg.norm(B)
+        b_unit = B / B_mag
+        e1, e2 = gyro_basis(b_unit)
+        u_perp = np.sqrt(2.0 * mu * B_mag / self.scale_B)
+        u = u_par * b_unit + u_perp * (np.cos(phi) * e1 + np.sin(phi) * e2)
+
+        # x = x_gc - rho(x), where rho has B(x) in it: iterate from x = x_gc
+        x = np.asarray(x_gc, dtype=float)
+        for _ in range(_FIXED_POINT_MAX_ITER):
+            B = self.scale_B * self.fields.B(t, x)
+            B_mag = np.linalg.norm(B)
+            rho = (
+                constants.c
+                * np.cross(u, B / B_mag)
+                / (self.q_over_m * B_mag * self.scale_r)
+            )
+            x_new = x_gc - rho
+            if not np.all(np.isfinite(x_new)):
+                return np.full(3, np.nan), np.full(3, np.nan)
+            if np.linalg.norm(x_new - x) <= _FIXED_POINT_RTOL * np.linalg.norm(rho):
+                return x_new, u
+            x = x_new
+        msg = "from_guiding_center: the gyroradius is not small compared to the field's scale"
+        raise ValueError(msg)
 
 
 def to_guiding_center(
@@ -88,8 +158,9 @@ def to_guiding_center(
 
     The rows need a state column with the GCA bit clear (particle rows). The output has
     the columns id, time, x, y, z (the guiding-center position), u0 = u_par, u1 = mu, u2
-    (not used yet) and state. The output rows get the GCA bit in state, and keep their info (a stopped particle stays stopped, a
-    snapshot keeps its reason).
+    = phi (the gyrophase, see the module docstring) and state. The output rows get the
+    GCA bit in state, and keep their info (a stopped particle stays stopped, a snapshot
+    keeps its reason).
     """
     u = particle_u(df, who="to_guiding_center")
     x = df[["x", "y", "z"]].to_numpy(dtype=float)
@@ -98,9 +169,47 @@ def to_guiding_center(
         fields, q, m, scale_B=scale_B, scale_E=scale_E, scale_r=scale_r
     )
     rows = [calc_gc(t[i], x[i], u[i]) for i in range(len(df))]
-    gc = pd.DataFrame(rows, columns=["x", "y", "z", "u0", "u1"], index=df.index)
-    gc["u2"] = np.nan  # not used yet
+    gc = pd.DataFrame(rows, columns=["x", "y", "z", "u0", "u1", "u2"], index=df.index)
     gc.insert(0, "time", df["time"])
     gc.insert(0, "id", df["id"])
     gc["state"] = df["state"].to_numpy(dtype=int) | GCA
     return gc
+
+
+def from_guiding_center(
+    df: pd.DataFrame,
+    q: float,
+    m: float,
+    fields: emfields.emfields,
+    scale_B: float = 1.0,
+    scale_E: float = 1.0,
+    scale_r: float = 1.0,
+) -> pd.DataFrame:
+    """
+    Calculate the particle position and momentum for each row of a guiding-center
+    DataFrame. This is the exact inverse of `to_guiding_center`.
+
+    The rows need a state column with the GCA bit set, and a gyrophase in u2. The output
+    has the columns id, time, x, y, z, u0, u1, u2 (the particle position and normalized
+    momentum) and state, with the GCA bit cleared and the info kept.
+    """
+    require_state(df, gca=True, who="from_guiding_center")
+    x_gc = df[["x", "y", "z"]].to_numpy(dtype=float)
+    u = np.asarray(df[U_COLUMNS], dtype=float)
+    if np.isnan(u[:, 2]).any():
+        msg = "from_guiding_center: the guiding-center rows have no gyrophase in u2"
+        raise ValueError(msg)
+    t = df["time"].to_numpy(dtype=float)
+    calc_gc = calc_guiding_center(
+        fields, q, m, scale_B=scale_B, scale_E=scale_E, scale_r=scale_r
+    )
+    out = np.empty((len(df), 6))
+    for i in range(len(df)):
+        out[i, :3], out[i, 3:] = calc_gc.to_particle(
+            t[i], x_gc[i], u[i, 0], u[i, 1], u[i, 2]
+        )
+    prts = pd.DataFrame(out, columns=["x", "y", "z", *U_COLUMNS], index=df.index)
+    prts.insert(0, "time", df["time"])
+    prts.insert(0, "id", df["id"])
+    prts["state"] = df["state"].to_numpy(dtype=int) & ~GCA
+    return prts
