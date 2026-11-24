@@ -9,6 +9,7 @@ from ggcmpy.tracing import emfields, guiding_center, integrator
 from ggcmpy.tracing.common import (
     GCA,
     INFO_SHIFT,
+    gca_u,
     is_valid,
     make_state,
     mark_snapshot,
@@ -76,8 +77,8 @@ def test_gc_snapshots_carry_gca_and_criterion():
     fields = emfields.uniform_cxx(B_0=[0.0, 0.0, 1.0e-6])
     gc = integrator.gc_integrator(fields, q=-constants.e, m=constants.m_e)
     gcs = pd.DataFrame(
-        [[0, 0.0, 0.0, 0.0, -1.0, 1.0e-3, 0.0, make_state(gca=True)]],
-        columns=["id", "time", "x", "y", "z", "u_par", "mu", "state"],
+        [[0, 0.0, 0.0, 0.0, -1.0, 1.0e-3, 0.0, 0.0, make_state(gca=True)]],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
     )
     final, snaps = gc.integrate(gcs, 1.0e-5, snapshot_on_equator_crossing=True)
     assert final.state.iloc[0] == state.VALID | GCA
@@ -134,8 +135,8 @@ def test_boris_integrate_checks_the_seed_state(pusher):
 def test_gc_integrate_checks_the_seed_state():
     fields = emfields.uniform_cxx(B_0=[0.0, 0.0, 1.0e-6])
     gc = integrator.gc_integrator(fields, q=-constants.e, m=constants.m_e)
-    columns = ["id", "time", "x", "y", "z", "u_par", "mu"]
-    row = [0, 0.0, 0.0, 0.0, 0.0, 1.0e-3, 0.0]
+    columns = ["id", "time", "x", "y", "z", "u0", "u1", "u2"]
+    row = [0, 0.0, 0.0, 0.0, 0.0, 1.0e-3, 0.0, 0.0]
     with pytest.raises(ValueError, match="state column"):
         gc.integrate(pd.DataFrame([row], columns=columns), 1.0e-9)
     particle_seed = pd.DataFrame([[*row, 0]], columns=[*columns, "state"])
@@ -153,3 +154,19 @@ def test_particle_u_reads_u0_u1_u2_of_particle_rows():
         particle_u(df.assign(state=make_state(gca=True)))
     with pytest.raises(ValueError, match="state column"):
         particle_u(df.drop(columns="state"))
+
+
+def test_gca_u_reads_u0_u1_of_guiding_center_rows():
+    """(u_par, mu) = (u0, u1); u2 is not read, whatever it holds"""
+    df = pd.DataFrame(
+        [
+            [0, 1.0, 2.0, 3.0, make_state(gca=True)],
+            [1, 4.0, 5.0, 6.0, make_state(gca=True)],
+        ],
+        columns=["id", "u0", "u1", "u2", "state"],
+    )
+    assert gca_u(df).tolist() == [[1.0, 2.0], [4.0, 5.0]]
+    with pytest.raises(ValueError, match="guiding-center"):
+        gca_u(df.assign(state=make_state()))
+    with pytest.raises(ValueError, match="state column"):
+        gca_u(df.drop(columns="state"))

@@ -123,7 +123,7 @@ def test_gc_integrator_matches_boris_guiding_center(n_gyro):
 
     gc = integrator.gc_integrator(fields, q, m)
     _, df_gc = gc.integrate(gcs, df.time.iloc[-1], snapshot_interval=t_final / 200)
-    ref = interp_to(df_boris_gc, df_gc.time.to_numpy(), ["x", "y", "z", "mu"])
+    ref = interp_to(df_boris_gc, df_gc.time.to_numpy(), ["x", "y", "z", "u1"])
 
     # the guiding centers agree to 1% of the gyroradius
     pos_err = np.abs(
@@ -133,8 +133,8 @@ def test_gc_integrator_matches_boris_guiding_center(n_gyro):
     # mu is conserved exactly by the integrator. The value agrees with the mean of
     # the Boris-derived mu: that varies by a few percent along the orbit, because E
     # does work during the gyration, so the instantaneous values are not constant.
-    assert np.all(df_gc.mu == df_gc.mu.iloc[0])
-    assert np.isclose(df_gc.mu.iloc[0], df_boris_gc.mu.mean(), rtol=1e-3, atol=0.0)
+    assert np.all(df_gc.u1 == df_gc.u1.iloc[0])
+    assert np.isclose(df_gc.u1.iloc[0], df_boris_gc.u1.mean(), rtol=1e-3, atol=0.0)
 
 
 @pytest.mark.parametrize(
@@ -166,8 +166,8 @@ def test_gc_integrator_exb_drift(q, m):
     assert np.isclose(slope_x, drift, rtol=1e-6, atol=0.0)
     # no drift along y (the direction of E), and u_par is constant
     assert np.allclose(df.y, df.y.iloc[0], rtol=0.0, atol=1e-6 * drift * t_final)
-    assert np.allclose(df.u_par, df.u_par.iloc[0], rtol=1e-8, atol=0.0)
-    assert np.all(df.mu == df.mu.iloc[0])
+    assert np.allclose(df.u0, df.u0.iloc[0], rtol=1e-8, atol=0.0)
+    assert np.all(df.u1 == df.u1.iloc[0])
 
 
 def test_gc_integrator_stops_at_field_boundary():
@@ -242,16 +242,16 @@ def test_gc_integrator_matches_boris_at_high_energy(n_gyro):
 
     gc = integrator.gc_integrator(fields, q, m)
     _, df_gc = gc.integrate(gcs, df.time.iloc[-1], snapshot_interval=t_final / 200)
-    ref = interp_to(df_boris_gc, df_gc.time.to_numpy(), ["x", "y", "z", "u_par", "mu"])
+    ref = interp_to(df_boris_gc, df_gc.time.to_numpy(), ["x", "y", "z", "u0", "u1"])
 
     pos_err = np.abs(
         df_gc[["x", "y", "z"]].to_numpy() - ref[["x", "y", "z"]].to_numpy()
     )
     assert pos_err.max() < 2e-3 * rho
     # u_par = gamma v_par / c, and the mirror force changes it along the orbit
-    assert np.abs(df_gc.u_par - ref.u_par).max() < 2e-3 * np.abs(ref.u_par).max()
-    assert np.all(df_gc.mu == df_gc.mu.iloc[0])
-    assert np.isclose(df_gc.mu.iloc[0], df_boris_gc.mu.mean(), rtol=1e-5, atol=0.0)
+    assert np.abs(df_gc.u0 - ref.u0).max() < 2e-3 * np.abs(ref.u0).max()
+    assert np.all(df_gc.u1 == df_gc.u1.iloc[0])
+    assert np.isclose(df_gc.u1.iloc[0], df_boris_gc.u1.mean(), rtol=1e-5, atol=0.0)
 
 
 def test_gc_integrator_stops_at_start_if_gca_violated():
@@ -337,7 +337,7 @@ def test_gc_integrator_snapshot_grid_and_columns():
     np.testing.assert_allclose(snaps.time.to_numpy()[0], 0.0)
     np.testing.assert_allclose(snaps.time.to_numpy()[-1], t_final)
     np.testing.assert_allclose(np.diff(snaps.time.to_numpy()[:-1]), interval, rtol=1e-9)
-    expected = ["id", "time", "x", "y", "z", "u_par", "mu", "state"]
+    expected = ["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"]
     assert list(final.columns) == expected
     assert list(snaps.columns) == expected
     assert set(expected) - {"state"} <= set(gcs.columns)
@@ -392,8 +392,8 @@ def test_gc_integrator_scale_r_matches_si():
         final_si[["x", "y", "z"]].to_numpy() / R_E,
         rtol=1e-9,
     )
-    np.testing.assert_allclose(final_grid.u_par, final_si.u_par, rtol=1e-9)
-    np.testing.assert_allclose(final_grid.mu, final_si.mu, rtol=1e-9)
+    np.testing.assert_allclose(final_grid.u0, final_si.u0, rtol=1e-9)
+    np.testing.assert_allclose(final_grid.u1, final_si.u1, rtol=1e-9)
 
 
 def test_gc_integrator_snapshot_on_equator_crossing():

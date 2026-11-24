@@ -57,7 +57,7 @@ def yee_tsc_dipole() -> emfields.yee_tsc_cxx:
 def mirror_time(df: pd.DataFrame) -> float:
     """Time of the first sign change of u_par, interpolated linearly."""
     t = df.time.to_numpy()
-    s = np.sign(df.u_par.to_numpy())
+    s = np.sign(df.u0.to_numpy())
     idx = np.where(s[1:] * s[:-1] < 0)[0]
     assert len(idx) > 0, "no mirror point within T_FINAL"
     i = idx[0]
@@ -99,7 +99,7 @@ def test_analytic_dipole_mirror_gca_matches_boris(analytic_trace):
 
 def test_analytic_dipole_conserves_mu(analytic_trace):
     gc_boris, _ = analytic_trace
-    mu = gc_boris.mu.to_numpy()
+    mu = gc_boris.u1.to_numpy()
     # measured: 1.2e-3 max relative deviation
     assert np.abs(mu / mu[0] - 1).max() < 5e-3
 
@@ -122,6 +122,6 @@ def test_yee_tsc_dipole_matches_analytic_mirror_time(analytic_trace, yee_trace):
 
 def test_yee_tsc_dipole_conserves_mu(yee_trace):
     gc_boris, _ = yee_trace
-    mu = gc_boris.mu.to_numpy()
+    mu = gc_boris.u1.to_numpy()
     # measured: 1.2e-3 max relative deviation
     assert np.abs(mu / mu[0] - 1).max() < 5e-3

@@ -20,6 +20,7 @@ from ggcmpy.tracing.common import (
     GCA,
     U_COLUMNS,
     Event,
+    gca_u,
     is_valid,
     make_state,
     mark_snapshot,
@@ -371,7 +372,8 @@ class gc_integrator:
     The fields are given in grid units, as for the particle integrators: positions
     in units of scale_r, B in units of scale_B and E in units of scale_E. The
     rescaling is done here, and DataFrames are in grid units (columns id, time, x,
-    y, z, u_par, mu, where u_par = gamma v_par / c). The fields must provide
+    y, z, u0, u1, u2, state, where u0 = u_par = gamma v_par / c and u1 = mu; u2 is not
+    used yet). The fields must provide
     JB, the Jacobian of B with JB[i, j] = dB_i / dx_j in grid units (e.g.
     emfields.yee_tsc_python).
 
@@ -390,7 +392,8 @@ class gc_integrator:
             Returns (final_df, snapshots_df), as boris_* does for particles.
     """
 
-    _columns: ClassVar[list[str]] = ["x", "y", "z", "u_par", "mu"]
+    # the ODE state, with u0 = u_par and u1 = mu; the frames have u2 as well
+    _columns: ClassVar[list[str]] = ["x", "y", "z", "u0", "u1"]
 
     def __init__(
         self,
@@ -479,7 +482,7 @@ class gc_integrator:
         the Boris pusher. A guiding center stops at the first event that is not VALID,
         with that state. The built-in FIELD_INVALID and GCA_VIOLATED stops apply as well.
 
-        gcs_df has columns id, time, x, y, z (the guiding-center position), u_par, mu, state (with the GCA bit set), as returned by
+        gcs_df has columns id, time, x, y, z (the guiding-center position), u0 = u_par, u1 = mu, u2 (not read), state (with the GCA bit set), as returned by
         guiding_center.to_guiding_center, in grid units. Returns (final_df,
         snapshots_df) in the same units, with a state column (state). Each
         particle stops at its first event: invalid field data, or a GCA violation
@@ -490,18 +493,18 @@ class gc_integrator:
         where z crosses zero. Unlike boris_*, the crossing is located exactly by
         the ODE solver, not interpolated within a step.
         """
-        require_state(gcs_df, gca=True, who="gc_integrator.integrate")
         finals = []
         snapshots = []
-        for _, row in gcs_df.iterrows():
+        u_par_mu = gca_u(gcs_df, who="gc_integrator.integrate")
+        for i, (_, row) in enumerate(gcs_df.iterrows()):
             t0 = float(row.time)
             y0 = np.array(
                 [
                     self._scale_r * row.x,
                     self._scale_r * row.y,
                     self._scale_r * row.z,
-                    constants.c * row.u_par,
-                    row.mu,
+                    constants.c * u_par_mu[i, 0],
+                    u_par_mu[i, 1],
                 ]
             )
             if snapshot_interval is None:
@@ -539,7 +542,7 @@ class gc_integrator:
                         "time", kind="stable"
                     )
                 )
-        columns = ["id", "time", *self._columns, "state"]
+        columns = ["id", "time", *self._columns, "u2", "state"]
         final_df = (
             pd.concat(finals, ignore_index=True)
             if finals
@@ -588,7 +591,7 @@ class gc_integrator:
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """
         Integrate one particle in SI units, stopping at its first event. Returns the
-        samples in grid units (positions, dimensionless u_par, state), and the states
+        samples in grid units (positions, dimensionless u0 = u_par, u1 = mu, state), and the states
         at z = 0 crossings if equator is set (empty otherwise).
         """
         t0, t_final = t_eval[0], t_eval[-1]
@@ -701,6 +704,7 @@ class gc_integrator:
         y[:, 0:3] /= self._scale_r
         y[:, 3] /= constants.c
         df = pd.DataFrame(y, columns=self._columns)
+        df["u2"] = np.nan  # not used yet
         df.insert(0, "time", np.asarray(t, dtype=float))
         # every row of the GCA integrator has the GCA bit set
         df["state"] = np.broadcast_to(np.asarray(codes, dtype=int) | GCA, (len(df),))

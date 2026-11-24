@@ -84,8 +84,9 @@ def to_guiding_center(
     """
     Calculate the guiding center position for each row of a trajectory DataFrame.
 
-    The rows need a state column with the GCA bit clear (particle rows). The output rows
-    get the GCA bit in state, and keep their info (a stopped particle stays stopped, a
+    The rows need a state column with the GCA bit clear (particle rows). The output has
+    the columns id, time, x, y, z (the guiding-center position), u0 = u_par, u1 = mu, u2
+    (not used yet) and state. The output rows get the GCA bit in state, and keep their info (a stopped particle stays stopped, a
     snapshot keeps its reason).
     """
     u = particle_u(df, who="to_guiding_center")
@@ -95,7 +96,8 @@ def to_guiding_center(
         fields, q, m, scale_B=scale_B, scale_E=scale_E, scale_r=scale_r
     )
     rows = [calc_gc(t[i], x[i], u[i]) for i in range(len(df))]
-    gc = pd.DataFrame(rows, columns=["x", "y", "z", "u_par", "mu"], index=df.index)
+    gc = pd.DataFrame(rows, columns=["x", "y", "z", "u0", "u1"], index=df.index)
+    gc["u2"] = np.nan  # not used yet
     gc.insert(0, "time", df["time"])
     gc.insert(0, "id", df["id"])
     gc["state"] = df["state"].to_numpy(dtype=int) | GCA

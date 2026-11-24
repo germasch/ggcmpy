@@ -21,7 +21,7 @@ from ggcmpy.tracing.common import GCA, U_COLUMNS
 from ggcmpy.tracing.integrator import emfields_jb
 
 # columns a guiding-center state carries from one frame to the next
-GC_STATE_COLUMNS = ["id", "time", "x", "y", "z", "u_par", "mu", "state"]
+GC_STATE_COLUMNS = ["id", "time", "x", "y", "z", *U_COLUMNS, "state"]
 
 
 def _is_gca(df: pd.DataFrame) -> bool:
@@ -175,12 +175,12 @@ class TraceSimulation:
         self.set_frame(frame)
         if t_final is None:
             t_final = float(self._times[frame + 1])
+        if not {"x", "y", "z", *U_COLUMNS} <= set(prts0.columns):
+            msg = "seed must have the columns x, y, z, u0, u1, u2 (and state)"
+            raise ValueError(msg)
         if _is_gca(prts0):
             return self.gca.integrate(prts0, t_final, **kwargs)
-        if {"x", "y", "z", *U_COLUMNS} <= set(prts0.columns):
-            return self.boris.integrate(prts0, t_final=t_final, **kwargs)
-        msg = "seed must be particles (x, y, z, u0, u1, u2) or guiding centers (x, y, z, u_par, mu)"
-        raise ValueError(msg)
+        return self.boris.integrate(prts0, t_final=t_final, **kwargs)
 
     def trace(
         self,

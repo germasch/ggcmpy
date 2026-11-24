@@ -12,9 +12,16 @@ for snapshot rows:
                   trajectory has stopped, and the info is the reason. For a snapshot
                   row, the info is why the row was recorded.
 
-The columns of a particle row are id, time, x, y, z, u0, u1, u2, state, with (u0, u1,
-u2) the normalized momentum (ux, uy, uz). Guiding-center rows still have u_par and mu;
-they are to share u0, u1, u2 as well, read according to the GCA bit.
+The columns of a row are id, time, x, y, z, u0, u1, u2, state, for particles and
+guiding centers alike, and the GCA bit of state says how to read them:
+
+    particle row        (x, y, z) the position, (u0, u1, u2) = (ux, uy, uz) the
+                        normalized momentum u = gamma v / c
+    guiding-center row  (x, y, z) the guiding-center position, u0 = u_par = gamma
+                        v_par / c, u1 = mu, the magnetic moment; u2 is not used yet
+                        (it is to hold the gyrophase), and is not to be relied on
+
+particle_u and gca_u read u of a frame, and check the GCA bit.
 
 An event is a callable event(t, r) -> state, with r the position in the same units
 as the particle positions (not scaled by scale_r). A result with info set stops the
@@ -89,6 +96,16 @@ def particle_u(df: Any, who: str = "particle_u") -> np.ndarray:
     """
     require_state(df, gca=False, who=who)
     return np.asarray(df[U_COLUMNS], dtype=float)
+
+
+def gca_u(df: Any, who: str = "gca_u") -> np.ndarray:
+    """
+    (u_par, mu) = (u0, u1) of guiding-center rows, as an (n, 2) array. The rows need a
+    state column with the GCA bit set; who names the caller in the error. u2 is not
+    read.
+    """
+    require_state(df, gca=True, who=who)
+    return np.asarray(df[U_COLUMNS[:2]], dtype=float)
 
 
 def mark_snapshot(codes: np.ndarray | int, c: state) -> np.ndarray:

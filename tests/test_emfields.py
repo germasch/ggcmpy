@@ -268,8 +268,8 @@ def test_gc_drift_in_a_linearly_ramped_electric_field():
         scale_r=1.0,
     )
     gcs = pd.DataFrame(
-        [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, make_state(gca=True)]],
-        columns=["id", "time", "x", "y", "z", "u_par", "mu", "state"],
+        [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, make_state(gca=True)]],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
     )
     final, _ = gc.integrate(gcs, T)
     # the drift is E x B / B^2 with the instantaneous E, so it is exact here;
