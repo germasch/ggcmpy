@@ -6,7 +6,7 @@ import pytest
 from numpy.typing import ArrayLike
 
 from ggcmpy import constants
-from ggcmpy.tracing import guiding_center, integrator, state
+from ggcmpy.tracing import emfields, guiding_center, integrator, state
 from ggcmpy.tracing.common import GCA, make_state
 from ggcmpy.tracing.events import (
     box_event_cxx,
@@ -458,3 +458,67 @@ def test_gc_integrator_unreached_event_does_not_stop():
     final, _ = gc.integrate(gcs, 1e-4, events=[box])
 
     assert final.state.iloc[0] == state.VALID | GCA
+
+
+def test_gyrophase_advances_with_the_gyrofrequency_and_wraps():
+    """phi' = -q B / (gamma m) in a uniform field, and phi is wrapped to (-pi, pi]"""
+    q, m = -constants.e, constants.m_e
+    B_0, u_par, mu_hat = 1e-8, 0.1, 0.5 * 0.2**2 / 1e-8
+    fields = emfields_gradient(B_0, 0.0, 0.0)
+    gamma = np.sqrt(1.0 + u_par**2 + 2.0 * mu_hat * B_0)
+    om = -q * B_0 / (gamma * m)
+    seed = pd.DataFrame(
+        [[0, 0.0, 0.0, 0.0, 0.0, u_par, mu_hat, 0.5, make_state(gca=True)]],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
+    )
+    gc = integrator.gc_integrator(fields, q, m)
+    t_final = 7.3 * 2 * np.pi / om
+    _, snaps = gc.integrate(seed, t_final, snapshot_interval=t_final / 50)
+    expected = np.angle(np.exp(1j * (0.5 + om * snaps.time)))
+    dphi = np.angle(np.exp(1j * (snaps.u2 - expected)))
+    np.testing.assert_allclose(dphi, 0.0, atol=1e-5)
+    assert snaps.u2.abs().max() <= np.pi
+
+
+def test_a_seed_without_a_gyrophase_comes_out_without_one():
+    fields = emfields_gradient(1e-8, 0.0, 0.0)
+    seed = pd.DataFrame(
+        [[0, 0.0, 0.0, 0.0, 0.0, 0.1, 1e3, np.nan, make_state(gca=True)]],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
+    )
+    gc = integrator.gc_integrator(fields, -constants.e, constants.m_e)
+    final, _ = gc.integrate(seed, 1e-4)
+    assert np.isnan(final.u2.iloc[0])
+    assert np.isfinite(final.x.iloc[0])
+
+
+def test_gyrophase_follows_a_boris_orbit_in_a_dipole():
+    """over ~20 gyrations in a dipole the GCA phase stays within the O(rho/L) error"""
+    q, m = -constants.e, constants.m_e
+    fields = emfields.dipole_python(np.array([0.0, 0.0, -8.0e22]))
+    x0 = np.array([5.0 * constants.radius_earth, 0.0, 0.0])
+    u0 = 0.8 * np.array([0.0, 1.0, 1.0]) / np.sqrt(2.0)
+    prts = pd.DataFrame(
+        [[0, 0.0, *x0, *u0, make_state()]],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
+    )
+    om = abs(q) * np.linalg.norm(fields.B(0.0, x0)) / (np.sqrt(1.0 + u0 @ u0) * m)
+    t_final = 20 * 2 * np.pi / om
+    _, df = integrator.boris_python(fields, q, m).integrate(
+        prts, t_final=t_final, dt_max_gyro=0.02, snapshot_interval_steps=20
+    )
+    ref = guiding_center.to_guiding_center(df, q, m, fields)
+
+    gc = integrator.gc_integrator(fields, q, m)
+    _, snaps = gc.integrate(ref.iloc[[0]], t_final, snapshot_interval=t_final / 20)
+    # compare at the Boris snapshot nearest to each GCA snapshot, as the phase
+    # advances ~ om per second: use the GCA phase at the Boris times via om * dt
+    idx = np.searchsorted(ref.time.to_numpy(), snaps.time.to_numpy()).clip(
+        0, len(ref) - 1
+    )
+    dt = snaps.time.to_numpy() - ref.time.to_numpy()[idx]
+    dphi = np.angle(
+        np.exp(1j * (snaps.u2.to_numpy() - dt * om - ref.u2.to_numpy()[idx]))
+    )
+    # 20 gyrations at rho/L ~ 1e-3 is about 0.1 rad
+    assert np.abs(dphi).max() < 0.3

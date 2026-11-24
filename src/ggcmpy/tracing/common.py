@@ -20,8 +20,9 @@ guiding centers alike, and the GCA bit of state says how to read them:
     guiding-center row  (x, y, z) the guiding-center position, u0 = u_par = gamma
                         v_par / c, u1 = mu, the magnetic moment in units of m c^2 /
                         scale_B (dimensionless); u2 = phi, the gyrophase
-                        (see guiding_center.py). to_guiding_center sets it;
-                        gc_integrator does not advance it yet and writes NaN
+                        (see guiding_center.py). to_guiding_center sets it
+                        and gc_integrator advances it; a seed with NaN
+                        there stays NaN
 
 particle_u and gca_u read u of a frame, and check the GCA bit.
 

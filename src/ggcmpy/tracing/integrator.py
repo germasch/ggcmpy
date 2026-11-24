@@ -373,11 +373,12 @@ class gc_integrator:
     in units of scale_r, B in units of scale_B and E in units of scale_E. The
     rescaling is done here, and DataFrames are in grid units (columns id, time, x,
     y, z, u0, u1, u2, state, where u0 = u_par = gamma v_par / c, u1 = the magnetic
-    moment mu in units of m c^2 / scale_B, and u2 is not used yet). The fields must provide
+    moment mu in units of m c^2 / scale_B, and u2 = phi is the gyrophase, see
+    guiding_center.py). The fields must provide
     JB, the Jacobian of B with JB[i, j] = dB_i / dx_j in grid units (e.g.
     emfields.yee_tsc_python).
 
-    Internally the state is y = [x_gc, y_gc, z_gc, u_par, mu] in SI, with u_par =
+    Internally the state is y = [x_gc, y_gc, z_gc, u_par, mu, phi] in SI, with u_par =
     gamma v_par in m/s and mu = gamma^2 m v_perp^2 / (2 B) conserved. gamma follows
     from mu and B: gamma^2 = 1 + (u_par^2 + 2 mu B / m) / c^2.
 
@@ -392,8 +393,8 @@ class gc_integrator:
             Returns (final_df, snapshots_df), as boris_* does for particles.
     """
 
-    # the ODE state, with u0 = u_par and u1 = mu; the frames have u2 as well
-    _columns: ClassVar[list[str]] = ["x", "y", "z", "u0", "u1"]
+    # the ODE state, with u0 = u_par, u1 = mu and u2 = phi, the gyrophase
+    _columns: ClassVar[list[str]] = ["x", "y", "z", "u0", "u1", "u2"]
 
     def __init__(
         self,
@@ -437,7 +438,7 @@ class gc_integrator:
         x_gc = y[0:3]
         if not self.field_valid(t, x_gc):
             # keep the solver away from NaN; the field event ends the integration
-            return np.zeros(5)
+            return np.zeros(6)
         u_par = y[3]
         mu = y[4]
         B = self.B(t, x_gc)
@@ -458,7 +459,10 @@ class gc_integrator:
         inv_Bpar_star = 1.0 / np.dot(b_unit, B_star)
         dx_gc_dt = (v_par * B_star + np.cross(E_star, b_unit)) * inv_Bpar_star
         du_par_dt = (self.q / self.m) * inv_Bpar_star * np.dot(B_star, E_star)
-        return np.concatenate([dx_gc_dt, [du_par_dt, 0.0]])
+        # the gyrophase advances with the gyrofrequency, in the right-handed sense
+        # about b for q < 0. The rotation of the basis (e1, e2) with b is left out.
+        dphi_dt = -self.q * B_mag / (gamma * self.m)
+        return np.concatenate([dx_gc_dt, [du_par_dt, 0.0, dphi_dt]])
 
     def field_valid(self, t: float, x: np.ndarray) -> bool:
         """False if B, E or JB is not finite at position x (m), or B vanishes there."""
@@ -487,7 +491,7 @@ class gc_integrator:
         the Boris pusher. A guiding center stops at the first event that is not VALID,
         with that state. The built-in FIELD_INVALID and GCA_VIOLATED stops apply as well.
 
-        gcs_df has columns id, time, x, y, z (the guiding-center position), u0 = u_par, u1 = mu (in units of m c^2 / scale_B), u2 (not read), state (with the GCA bit set), as returned by
+        gcs_df has columns id, time, x, y, z (the guiding-center position), u0 = u_par, u1 = mu (in units of m c^2 / scale_B), u2 = phi (the gyrophase), state (with the GCA bit set), as returned by
         guiding_center.to_guiding_center, in grid units. Returns (final_df,
         snapshots_df) in the same units, with a state column (state). Each
         particle stops at its first event: invalid field data, or a GCA violation
@@ -501,6 +505,7 @@ class gc_integrator:
         finals = []
         snapshots = []
         u_par_mu = gca_u(gcs_df, who="gc_integrator.integrate")
+        phases = np.asarray(gcs_df["u2"], dtype=float)
         for i, (_, row) in enumerate(gcs_df.iterrows()):
             t0 = float(row.time)
             y0 = np.array(
@@ -510,6 +515,8 @@ class gc_integrator:
                     self._scale_r * row.z,
                     constants.c * u_par_mu[i, 0],
                     u_par_mu[i, 1] * self._mu_unit,
+                    # a seed without a gyrophase (NaN) gets none out
+                    phases[i] if np.isfinite(phases[i]) else 0.0,
                 ]
             )
             if snapshot_interval is None:
@@ -525,6 +532,9 @@ class gc_integrator:
                 snapshot_on_equator_crossing,
                 events,
             )
+            if not np.isfinite(phases[i]):
+                df["u2"] = np.nan
+                equator["u2"] = np.nan
             df.insert(0, "id", row.id)
             finals.append(df.iloc[[-1]])
             parts = (
@@ -547,7 +557,7 @@ class gc_integrator:
                         "time", kind="stable"
                     )
                 )
-        columns = ["id", "time", *self._columns, "u2", "state"]
+        columns = ["id", "time", *self._columns, "state"]
         final_df = (
             pd.concat(finals, ignore_index=True)
             if finals
@@ -600,7 +610,7 @@ class gc_integrator:
         at z = 0 crossings if equator is set (empty otherwise).
         """
         t0, t_final = t_eval[0], t_eval[-1]
-        no_equator = self._to_frame(np.empty(0), np.empty((5, 0)), 0)
+        no_equator = self._to_frame(np.empty(0), np.empty((6, 0)), 0)
         start = self._margins(t0, y0, eps_max)
         if any(v < 0 for v in start.values()):
             code = next(k for k, v in start.items() if v < 0)
@@ -652,6 +662,8 @@ class gc_integrator:
             y0,
             t_eval=t_eval,
             rtol=rtol,
+            # the gyrophase does not feed back, so it stays out of the step control
+            atol=np.array([1e-6] * 5 + [np.inf]),
             max_step=np.inf if max_step is None else max_step,
             events=solve_events,
         )
@@ -709,8 +721,8 @@ class gc_integrator:
         y[:, 0:3] /= self._scale_r
         y[:, 3] /= constants.c
         y[:, 4] /= self._mu_unit
+        y[:, 5] = np.arctan2(np.sin(y[:, 5]), np.cos(y[:, 5]))  # phi in (-pi, pi]
         df = pd.DataFrame(y, columns=self._columns)
-        df["u2"] = np.nan  # not used yet
         df.insert(0, "time", np.asarray(t, dtype=float))
         # every row of the GCA integrator has the GCA bit set
         df["state"] = np.broadcast_to(np.asarray(codes, dtype=int) | GCA, (len(df),))
