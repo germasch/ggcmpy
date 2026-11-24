@@ -40,7 +40,7 @@ def seed_100keV() -> pd.DataFrame:
     u = gamma * v / np.sqrt(2.0) / constants.c
     return pd.DataFrame(
         [[0, 0.0, -5.0 * R_E, 0.0, 0.0, 0.0, u, u, make_state()]],
-        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz", "state"],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
     )
 
 

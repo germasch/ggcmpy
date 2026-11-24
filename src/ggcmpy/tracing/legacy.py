@@ -125,7 +125,7 @@ class BorisIntegratorBase:
 
         prts_df = pd.DataFrame(
             np.array([[0, 0.0, *x0, *u0]]),
-            columns=["id", "time", "x", "y", "z", "ux", "uy", "uz"],
+            columns=["id", "time", "x", "y", "z", "u0", "u1", "u2"],
         )
         prts_df["state"] = make_state()
 
@@ -249,6 +249,6 @@ class BorisIntegrator_f2py(BorisIntegratorBase):
         return (
             None,
             pd.DataFrame(  # type: ignore[return-value]
-                data.T[:n_out], columns=["time", "x", "y", "z", "ux", "uy", "uz"]
+                data.T[:n_out], columns=["time", "x", "y", "z", "u0", "u1", "u2"]
             ),
         )

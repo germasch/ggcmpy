@@ -25,7 +25,7 @@ def make_particle(
 
 def to_prts_df(particles: list[tuple[float, np.ndarray, np.ndarray]]) -> pd.DataFrame:
     df = pd.DataFrame(
-        np.array(particles), columns=["id", "time", "x", "y", "z", "ux", "uy", "uz"]
+        np.array(particles), columns=["id", "time", "x", "y", "z", "u0", "u1", "u2"]
     )
     df["state"] = make_state()
     return df
@@ -58,7 +58,7 @@ def test_boris_integrator_uniform(integrator):
     v0 = np.array([0.0, v_0, 0.0])  # [m/s]
     prts_df = to_prts_df([make_particle(0, x0, v0)])
 
-    u0 = prts_df.loc[0, ["ux", "uy", "uz"]].to_numpy()
+    u0 = prts_df.loc[0, ["u0", "u1", "u2"]].to_numpy()
     om_ce = gyro_frequency(B_0, q, m, u0)
     r_ce = gyro_radius(B_0, q, m, u0)
 
@@ -73,9 +73,9 @@ def test_boris_integrator_uniform(integrator):
     assert len(df) >= steps
     assert len(df) <= steps + 2
 
-    assert np.allclose(df.ux, np.sin(om_ce * df.time) * u0[1], atol=1e-2 * u0[1])
-    assert np.allclose(df.uy, np.cos(om_ce * df.time) * u0[1], atol=1e-2 * u0[1])
-    assert np.allclose(df.uz, 0.0)
+    assert np.allclose(df.u0, np.sin(om_ce * df.time) * u0[1], atol=1e-2 * u0[1])
+    assert np.allclose(df.u1, np.cos(om_ce * df.time) * u0[1], atol=1e-2 * u0[1])
+    assert np.allclose(df.u2, 0.0)
 
     assert np.allclose(df.x, r_ce * (1 - np.cos(om_ce * df.time)), atol=1e-2 * r_ce)
     assert np.allclose(df.y, r_ce * (np.sin(om_ce * df.time)), atol=1e-2 * r_ce)
@@ -100,7 +100,7 @@ def test_boris_integrator_uniform_scaled(integrator):
     v0 = np.array([0.0, v_0, 0.0])  # [m/s]
     prts_df = to_prts_df([make_particle(0, x0, v0)])
 
-    u0 = prts_df.loc[0, ["ux", "uy", "uz"]].to_numpy()
+    u0 = prts_df.loc[0, ["u0", "u1", "u2"]].to_numpy()
     om_ce = gyro_frequency(B_0, q, m, u0)
     r_ce = gyro_radius(B_0, q, m, u0)
 
@@ -115,9 +115,9 @@ def test_boris_integrator_uniform_scaled(integrator):
     assert len(df) >= steps
     assert len(df) <= steps + 2
 
-    assert np.allclose(df.ux, np.sin(om_ce * df.time) * u0[1], atol=1e-2 * u0[1])
-    assert np.allclose(df.uy, np.cos(om_ce * df.time) * u0[1], atol=1e-2 * u0[1])
-    assert np.allclose(df.uz, 0.0)
+    assert np.allclose(df.u0, np.sin(om_ce * df.time) * u0[1], atol=1e-2 * u0[1])
+    assert np.allclose(df.u1, np.cos(om_ce * df.time) * u0[1], atol=1e-2 * u0[1])
+    assert np.allclose(df.u2, 0.0)
 
     assert np.allclose(df.x, r_ce * (1 - np.cos(om_ce * df.time)), atol=1e-2 * r_ce)
     assert np.allclose(df.y, r_ce * (np.sin(om_ce * df.time)), atol=1e-2 * r_ce)
@@ -140,7 +140,7 @@ def test_boris_integrator_dipole():
 
     v0 = np.array([0.0, v_e / np.sqrt(2.0), v_e / np.sqrt(2.0)])  # [m/s]
     prts = to_prts_df([make_particle(0, x0, v0)])
-    u0 = prts.loc[0, ["ux", "uy", "uz"]].to_numpy()
+    u0 = prts.loc[0, ["u0", "u1", "u2"]].to_numpy()
     om_ce = gyro_frequency(B_0, q, m, u0)
     r_ce = gyro_radius(B_0, q, m, u0)
 
@@ -198,7 +198,7 @@ def test_boris_integrator_snapshot(integrator):
     v0 = np.array([0.0, v_e / np.sqrt(2.0), v_e / np.sqrt(2.0)])  # [m/s]
     prts = to_prts_df([make_particle(0, x0, v0)])
 
-    u0 = prts.loc[0, ["ux", "uy", "uz"]].to_numpy()
+    u0 = prts.loc[0, ["u0", "u1", "u2"]].to_numpy()
     om_ce = gyro_frequency(B_0, q, m, u0)
     r_ce = gyro_radius(B_0, q, m, u0)
 
@@ -240,7 +240,7 @@ def test_boris_integrator_multiple(integrator):
         ]
     )
 
-    om_ce = gyro_frequency(B_0, q, m, prts_df.loc[0, ["ux", "uy", "uz"]].to_numpy())
+    om_ce = gyro_frequency(B_0, q, m, prts_df.loc[0, ["u0", "u1", "u2"]].to_numpy())
 
     t_final = 2 * np.pi / om_ce  # one gyroperiod # [s]
     dt_max_gyro = 1.0 / 100
@@ -282,7 +282,7 @@ def test_boris_snapshot_on_equator_crossing(boris_cls, fields_cls):
     fields = fields_cls(E_0=[0.0, 0.0, 0.0], B_0=[B_0, 0.0, 0.0])
     prts_df = to_prts_df([make_particle(5, [0.0, 0.0, 1.0], [0.0, 1e6, 3e5])])
 
-    om_ce = gyro_frequency(B_0, q, m, prts_df.loc[0, ["ux", "uy", "uz"]].to_numpy())
+    om_ce = gyro_frequency(B_0, q, m, prts_df.loc[0, ["u0", "u1", "u2"]].to_numpy())
     _, snapshots = boris_cls(fields, q, m).integrate(
         prts_df,
         t_final=3 * 2 * np.pi / om_ce,
@@ -312,5 +312,5 @@ def test_boris_no_snapshots_requested(boris_cls, fields_cls):
         prts_df, t_final=1e-6
     )
     assert len(snapshots) == 0
-    assert {"id", "time", "x", "y", "z", "ux", "uy", "uz"} <= set(snapshots.columns)
+    assert {"id", "time", "x", "y", "z", "u0", "u1", "u2"} <= set(snapshots.columns)
     assert final.time.iloc[0] >= 1e-6

@@ -6,14 +6,12 @@ Calculation of guiding center positions along particle trajectories.
 
 from __future__ import annotations
 
-from typing import Any
-
 import numpy as np
 import pandas as pd
 
 from ggcmpy import constants
 from ggcmpy.tracing import emfields
-from ggcmpy.tracing.common import GCA
+from ggcmpy.tracing.common import GCA, particle_u
 
 # pylint: disable=C0103
 
@@ -40,24 +38,13 @@ class calc_guiding_center:
         self.scale_r = scale_r
         self.q_over_m = q / m
 
-    def __call__(self, *args: Any) -> Any:
+    def __call__(
+        self, t: float, x: np.ndarray, u: np.ndarray
+    ) -> tuple[float, float, float, float, float]:
         """
-        Calculate the guiding center position for a given row of trajectory data.
+        Calculate the guiding center (x_gc, y_gc, z_gc, u_par, mu) of a particle at time
+        t, with position x and normalized momentum u.
         """
-        if len(args) == 1:
-            row = args[0]
-            assert isinstance(row, pd.Series), "Expected a pandas Series"
-            x = np.array([row.x, row.y, row.z])
-            u = np.array([row.ux, row.uy, row.uz])
-
-            x_gc, y_gc, z_gc, u_par, mu = self._to_guiding_center(row.time, x, u)
-            return pd.Series(
-                [row.id, row.time, x_gc, y_gc, z_gc, u_par, mu],
-                index=["id", "time", "x", "y", "z", "u_par", "mu"],
-            )
-
-        assert len(args) == 3, "Expected either a single row or (t, x, u)"
-        t, x, u = args
         return self._to_guiding_center(t, x, u)
 
     def _to_guiding_center(
@@ -97,21 +84,19 @@ def to_guiding_center(
     """
     Calculate the guiding center position for each row of a trajectory DataFrame.
 
-    The output rows get the GCA bit in state. A row keeps its info (a stopped particle
-    stays stopped, a snapshot keeps its reason); rows without a state column count as
-    valid. Input rows that already have the GCA bit are an error.
+    The rows need a state column with the GCA bit clear (particle rows). The output rows
+    get the GCA bit in state, and keep their info (a stopped particle stays stopped, a
+    snapshot keeps its reason).
     """
-    codes = (
-        df["state"].to_numpy(dtype=int)
-        if "state" in df
-        else np.zeros(len(df), dtype=int)
-    )
-    if np.any(codes & GCA):
-        msg = "to_guiding_center: rows already have the GCA bit set"
-        raise ValueError(msg)
+    u = particle_u(df, who="to_guiding_center")
+    x = df[["x", "y", "z"]].to_numpy(dtype=float)
+    t = df["time"].to_numpy(dtype=float)
     calc_gc = calc_guiding_center(
         fields, q, m, scale_B=scale_B, scale_E=scale_E, scale_r=scale_r
     )
-    gc = pd.DataFrame(df.apply(calc_gc, axis=1, result_type="expand"))
-    gc["state"] = codes | GCA
+    rows = [calc_gc(t[i], x[i], u[i]) for i in range(len(df))]
+    gc = pd.DataFrame(rows, columns=["x", "y", "z", "u_par", "mu"], index=df.index)
+    gc.insert(0, "time", df["time"])
+    gc.insert(0, "id", df["id"])
+    gc["state"] = df["state"].to_numpy(dtype=int) | GCA
     return gc

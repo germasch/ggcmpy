@@ -17,7 +17,7 @@ import xarray as xr
 
 from ggcmpy import _openggcm, constants  # type: ignore[attr-defined]
 from ggcmpy.tracing import emfields, guiding_center, integrator
-from ggcmpy.tracing.common import GCA
+from ggcmpy.tracing.common import GCA, U_COLUMNS
 from ggcmpy.tracing.integrator import emfields_jb
 
 # columns a guiding-center state carries from one frame to the next
@@ -177,9 +177,9 @@ class TraceSimulation:
             t_final = float(self._times[frame + 1])
         if _is_gca(prts0):
             return self.gca.integrate(prts0, t_final, **kwargs)
-        if {"x", "y", "z", "ux", "uy", "uz"} <= set(prts0.columns):
+        if {"x", "y", "z", *U_COLUMNS} <= set(prts0.columns):
             return self.boris.integrate(prts0, t_final=t_final, **kwargs)
-        msg = "seed must be particles (x, y, z, ux, uy, uz) or guiding centers (x, y, z, u_par, mu)"
+        msg = "seed must be particles (x, y, z, u0, u1, u2) or guiding centers (x, y, z, u_par, mu)"
         raise ValueError(msg)
 
     def trace(

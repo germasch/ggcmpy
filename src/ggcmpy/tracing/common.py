@@ -12,6 +12,10 @@ for snapshot rows:
                   trajectory has stopped, and the info is the reason. For a snapshot
                   row, the info is why the row was recorded.
 
+The columns of a particle row are id, time, x, y, z, u0, u1, u2, state, with (u0, u1,
+u2) the normalized momentum (ux, uy, uz). Guiding-center rows still have u_par and mu;
+they are to share u0, u1, u2 as well, read according to the GCA bit.
+
 An event is a callable event(t, r) -> state, with r the position in the same units
 as the particle positions (not scaled by scale_r). A result with info set stops the
 particle, and that result becomes its state. The events are in events.py, with C++
@@ -28,6 +32,9 @@ import numpy as np
 
 GCA = 1
 INFO_SHIFT = 1
+
+# the columns of u of a particle row: u0, u1, u2 = ux, uy, uz
+U_COLUMNS = ["u0", "u1", "u2"]
 
 
 def make_state(code: int = 0, *, gca: bool = False) -> int:
@@ -73,6 +80,15 @@ def require_state(df: Any, *, gca: bool, who: str) -> None:
         kind = "guiding-center (GCA bit set)" if gca else "particle (GCA bit clear)"
         msg = f"{who}: all rows must be {kind} rows"
         raise ValueError(msg)
+
+
+def particle_u(df: Any, who: str = "particle_u") -> np.ndarray:
+    """
+    u = (ux, uy, uz) = (u0, u1, u2) of particle rows, as an (n, 3) array. The rows need
+    a state column with the GCA bit clear; who names the caller in the error.
+    """
+    require_state(df, gca=False, who=who)
+    return np.asarray(df[U_COLUMNS], dtype=float)
 
 
 def mark_snapshot(codes: np.ndarray | int, c: state) -> np.ndarray:

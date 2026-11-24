@@ -55,7 +55,7 @@ def make_prts(z0: float = -0.01) -> pd.DataFrame:
     u0 = gamma * v0 / constants.c
     return pd.DataFrame(
         [[0.0, 0.0, 0.0, 0.0, z0, *u0, make_state()]],
-        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz", "state"],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
     )
 
 
@@ -190,7 +190,7 @@ def test_tsc_cxx_and_python_give_the_same_trace():
             make_dataset(), -constants.e, constants.m_e, interpolator=interpolator
         )
         prts0, _ = sim.trace_one_frame(make_prts(), frame=0, t_final=0.05)
-        return prts0[["x", "y", "z", "ux", "uy", "uz"]].to_numpy()
+        return prts0[["x", "y", "z", "u0", "u1", "u2"]].to_numpy()
 
     np.testing.assert_allclose(
         trace_with(emfields.yee_tsc_cxx),
@@ -243,7 +243,7 @@ def test_trace_frames_must_be_consecutive(sim):
 def make_particle_at_rest() -> pd.DataFrame:
     return pd.DataFrame(
         [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, make_state()]],
-        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz", "state"],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
     )
 
 
@@ -317,11 +317,11 @@ def test_interpolated_boris_in_a_linearly_ramped_field():
     sim = TraceSimulation(ds, q, m, interpolate_in_time=True)
     final, _ = sim.trace(make_particle_at_rest(), dt_max=0.01)
     assert final.time.iloc[0] == pytest.approx(2.0, abs=0.01)
-    assert final.ux.iloc[0] == pytest.approx(expected, rel=1e-5)
+    assert final.u0.iloc[0] == pytest.approx(expected, rel=1e-5)
 
     sim = TraceSimulation(ds, q, m)
     final, _ = sim.trace(make_particle_at_rest(), dt_max=0.01)
-    assert final.ux.iloc[0] == pytest.approx(expected / 2.0, rel=1e-5)
+    assert final.u0.iloc[0] == pytest.approx(expected / 2.0, rel=1e-5)
 
 
 def test_interpolated_gc_drift_in_a_linearly_ramped_field():

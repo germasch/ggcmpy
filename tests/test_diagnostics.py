@@ -13,7 +13,7 @@ def test_kinetic_energy_from_momentum():
     """u = (1, 0, 0) is gamma = sqrt(2): (sqrt(2) - 1) m c^2 in eV"""
     df = pd.DataFrame(
         [[0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, state.VALID]],
-        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz", "state"],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
     )
     ekin = kinetic_energy(df, constants.m_e)
     expected = (np.sqrt(2.0) - 1.0) * constants.m_e * constants.c**2 / constants.e
@@ -23,7 +23,7 @@ def test_kinetic_energy_from_momentum():
 def test_kinetic_energy_rejects_gca_rows():
     df = pd.DataFrame(
         [[0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, state.VALID | GCA]],
-        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz", "state"],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
     )
     with pytest.raises(ValueError, match="GCA bit"):
         kinetic_energy(df, constants.m_e)
@@ -32,7 +32,7 @@ def test_kinetic_energy_rejects_gca_rows():
 def test_kinetic_energy_needs_state():
     df = pd.DataFrame(
         [[0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]],
-        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz"],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2"],
     )
     with pytest.raises(ValueError, match="state"):
         kinetic_energy(df, constants.m_e)

@@ -246,11 +246,11 @@ def test_boris_in_a_linearly_ramped_field(pusher):
     boris = pusher(fields, q=q, m=m)
     prts0 = pd.DataFrame(
         [[0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, make_state()]],
-        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz", "state"],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
     )
     prts, _ = boris.integrate(prts0, t_final=T, dt_max=1.0e-3)
     expected = (q / m) * E0 * T / (2.0 * ggcmpy.constants.c)
-    assert prts.ux.iloc[0] == pytest.approx(expected, rel=1e-6)
+    assert prts.u0.iloc[0] == pytest.approx(expected, rel=1e-6)
 
 
 def test_gc_drift_in_a_linearly_ramped_electric_field():

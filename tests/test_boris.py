@@ -36,9 +36,9 @@ def test_boris_python_stops_at_nan_field():
             "x": [0.0],
             "y": [0.0],
             "z": [0.0],
-            "ux": [1.0],
-            "uy": [0.0],
-            "uz": [0.0],
+            "u0": [1.0],
+            "u1": [0.0],
+            "u2": [0.0],
             "id": [0],
             "state": [make_state()],
         }
@@ -49,7 +49,7 @@ def test_boris_python_stops_at_nan_field():
     # and t_final is never reached.
     out, _ = pusher.integrate(prts_df, t_final=1e6, max_steps=1000, dt_max=1e-3)
 
-    assert np.all(np.isfinite(out[["x", "y", "z", "ux", "uy", "uz"]].to_numpy()))
+    assert np.all(np.isfinite(out[["x", "y", "z", "u0", "u1", "u2"]].to_numpy()))
     assert out["time"].to_numpy(dtype=float)[0] < 1e6
     assert out["x"].to_numpy(dtype=float)[0] <= 1.0
     assert out["state"].to_numpy()[0] == state.FIELD_INVALID
@@ -72,9 +72,9 @@ def _one_particle(x: list[float], u: list[float]) -> pd.DataFrame:
             "x": [x[0]],
             "y": [x[1]],
             "z": [x[2]],
-            "ux": [u[0]],
-            "uy": [u[1]],
-            "uz": [u[2]],
+            "u0": [u[0]],
+            "u1": [u[1]],
+            "u2": [u[2]],
             "id": [0],
             "state": [make_state()],
         }

@@ -30,9 +30,9 @@ def test_guiding_center_uniform_gyration():
                 "x": 0.0,
                 "y": 0.0,
                 "z": 0.0,
-                "ux": u0[0],
-                "uy": u0[1],
-                "uz": u0[2],
+                "u0": u0[0],
+                "u1": u0[1],
+                "u2": u0[2],
                 "state": make_state(),
             }
         ]

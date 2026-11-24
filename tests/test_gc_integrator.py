@@ -68,7 +68,7 @@ def make_prts_df(x0: np.ndarray, v0: np.ndarray, id: float = 0.0) -> pd.DataFram
     u0 = gamma * v0 / constants.c
     return pd.DataFrame(
         [[id, 0.0, *x0, *u0, make_state()]],
-        columns=["id", "time", "x", "y", "z", "ux", "uy", "uz", "state"],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
     )
 
 
