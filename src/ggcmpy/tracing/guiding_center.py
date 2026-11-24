@@ -7,14 +7,20 @@ The two conversions are exact inverses of each other (up to the tolerance of a f
 point iteration). The guiding-center row (x_gc, u_par, mu, phi) is defined from the
 particle (x, u) by
 
-    x_gc   = x + (c / (q/m B(x))) u x b(x)             B, b at the particle
-    u_par  = u . b(x_gc)                               B, b at the guiding center
-    mu     = 0.5 |u_perp|^2 / B(x_gc),   u_perp = u - u_par b(x_gc)
-    phi    = angle of u_perp from e1 towards e2,       (e1, e2, b(x_gc)) right-handed
+    x_gc   = x + (c / (q/m B)) (u - gamma beta_E) x b          B, E at the particle
+    u_par  = u . b                                             B, E at the guiding center
+    mu     = 0.5 |u_gyro|^2 / B,  u_gyro = u - u_par b - gamma beta_E
+    phi    = angle of u_gyro from e1 towards e2,       (e1, e2, b) right-handed
 
-with e1 = unit(b x xhat) and e2 = b x e1. The inverse first rebuilds u from
-(u_par, mu, phi) with the fields at the guiding center only, and then solves the first
-equation for x, which has B(x) on the right hand side, by iterating. The iteration
+where e1 = unit(b x xhat), e2 = b x e1, beta_E = E x B / (B^2 c) is the E x B drift
+velocity over c and gamma = sqrt(1 + u^2) is the particle's. The gyration is about the
+drift, so mu and phi only describe the gyration. This is the first-order treatment: the
+Lorentz transform to the drift frame is replaced by subtracting gamma beta_E, which is
+off by O(beta_E^2).
+
+The inverse first rebuilds u from (u_par, mu, phi) with the fields at the guiding center
+only (gamma follows from a quadratic equation), and then solves the first equation for
+x, which has B(x) and E(x) on the right hand side, by iterating. The iteration
 contracts by about rho / L, the gyroradius over the field's scale length.
 """
 
@@ -90,24 +96,29 @@ class calc_guiding_center:
         Returns (x_gc, y_gc, z_gc, u_par, mu, phi), with mu dimensionless: the magnetic
         moment in units of m c^2 / scale_B, and phi the gyrophase in (-pi, pi].
         """
-        B = self.scale_B * self.fields.B(t, x)
-        B_mag = np.linalg.norm(B)
-        b_unit = B / B_mag
-        x_gc = x + constants.c * np.cross(u, b_unit) / (
+        gamma = np.sqrt(1.0 + u @ u)
+        B_mag, b_unit, beta_E = self._drift(t, x)
+        # the gyration is about the E x B drift, u_gyro = u - gamma beta_E
+        x_gc = x + constants.c * np.cross(u - gamma * beta_E, b_unit) / (
             self.q_over_m * B_mag * self.scale_r
         )
 
-        # get B, E at guiding center position
-        B = self.scale_B * self.fields.B(t, x_gc)
-        B_mag = np.linalg.norm(B)
-        b_unit = B / B_mag
+        # B, E at the guiding center position
+        B_mag, b_unit, beta_E = self._drift(t, x_gc)
         u_par = np.dot(u, b_unit)
-        u_perp = u - u_par * b_unit
-        # mu in units of m c^2 / scale_B, ie. mu = 0.5 m c^2 u_perp^2 / B in SI
-        mu = 0.5 * np.linalg.norm(u_perp) ** 2 * self.scale_B / B_mag
+        u_gyro = u - u_par * b_unit - gamma * beta_E
+        # mu in units of m c^2 / scale_B, ie. mu = 0.5 m c^2 u_gyro^2 / B in SI
+        mu = 0.5 * (u_gyro @ u_gyro) * self.scale_B / B_mag
         e1, e2 = gyro_basis(b_unit)
-        phi = np.arctan2(np.dot(u_perp, e2), np.dot(u_perp, e1))
+        phi = np.arctan2(np.dot(u_gyro, e2), np.dot(u_gyro, e1))
         return x_gc[0], x_gc[1], x_gc[2], u_par, mu, phi
+
+    def _drift(self, t: float, x: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:
+        """|B| (T), b_unit and beta_E = (E x B / B^2) / c at position x (scale_r)."""
+        B = self.scale_B * self.fields.B(t, x)
+        E = self.scale_E * self.fields.E(t, x)
+        B_mag = float(np.linalg.norm(B))
+        return B_mag, B / B_mag, np.cross(E, B) / (B_mag**2 * constants.c)
 
     def to_particle(
         self, t: float, x_gc: np.ndarray, u_par: float, mu: float, phi: float
@@ -117,21 +128,27 @@ class calc_guiding_center:
         the guiding center x_gc (in units of scale_r) with u_par, mu (in units of
         m c^2 / scale_B) and gyrophase phi at time t.
         """
-        B = self.scale_B * self.fields.B(t, x_gc)
-        B_mag = np.linalg.norm(B)
-        b_unit = B / B_mag
+        B_mag, b_unit, beta_E = self._drift(t, x_gc)
         e1, e2 = gyro_basis(b_unit)
-        u_perp = np.sqrt(2.0 * mu * B_mag / self.scale_B)
-        u = u_par * b_unit + u_perp * (np.cos(phi) * e1 + np.sin(phi) * e2)
+        u_g = np.sqrt(2.0 * mu * B_mag / self.scale_B)
+        u_gyro = u_g * (np.cos(phi) * e1 + np.sin(phi) * e2)
+        # gamma^2 = 1 + u_par^2 + |u_gyro + gamma beta_E|^2, a quadratic in gamma
+        beta2 = beta_E @ beta_E
+        if not beta2 < 1.0:
+            return np.full(3, np.nan), np.full(3, np.nan)
+        cross = u_gyro @ beta_E
+        gamma = (
+            cross + np.sqrt(cross**2 + (1.0 - beta2) * (1.0 + u_par**2 + u_g**2))
+        ) / (1.0 - beta2)
+        u = u_par * b_unit + u_gyro + gamma * beta_E
 
-        # x = x_gc - rho(x), where rho has B(x) in it: iterate from x = x_gc
+        # x = x_gc - rho(x), where rho has B(x), E(x) in it: iterate from x = x_gc
         x = np.asarray(x_gc, dtype=float)
         for _ in range(_FIXED_POINT_MAX_ITER):
-            B = self.scale_B * self.fields.B(t, x)
-            B_mag = np.linalg.norm(B)
+            B_mag, b_x, beta_x = self._drift(t, x)
             rho = (
                 constants.c
-                * np.cross(u, B / B_mag)
+                * np.cross(u - gamma * beta_x, b_x)
                 / (self.q_over_m * B_mag * self.scale_r)
             )
             x_new = x_gc - rho

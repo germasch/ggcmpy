@@ -196,3 +196,69 @@ def test_gyrophase_is_not_defined_for_b_along_x():
     )
     with pytest.raises(ValueError, match="parallel to the x axis"):
         guiding_center.to_guiding_center(prts, -constants.e, constants.m_e, fields)
+
+
+class _DipoleWithE:
+    """a dipole B with a uniform E, in SI"""
+
+    def __init__(self, E_0: list[float]) -> None:
+        self._dipole = emfields.dipole_python(np.array([0.0, 0.0, -8.0e22]))
+        self._E_0 = np.asarray(E_0)
+
+    def B(self, t: float, r: np.ndarray) -> np.ndarray:
+        return np.asarray(self._dipole.B(t, r))
+
+    def E(self, _t: float, _r: np.ndarray) -> np.ndarray:
+        return self._E_0
+
+
+@pytest.mark.parametrize("q", [constants.e, -constants.e])
+def test_from_guiding_center_inverts_to_guiding_center_with_E(q):
+    """the round trip also holds with an E x B drift, which makes gamma implicit"""
+    fields = _DipoleWithE([2e-2, -1e-2, 5e-3])  # V/m, beta_E ~ 1e-3 .. 1e-2
+    m = constants.m_e if q < 0 else constants.m_p
+    speed = 0.8 if q < 0 else 0.005
+    prts = _dipole_particles(seed=2, speed=speed)
+    gc = guiding_center.to_guiding_center(prts, q, m, fields)
+    back = guiding_center.from_guiding_center(gc, q, m, fields)
+    np.testing.assert_allclose(back[["x", "y", "z"]], prts[["x", "y", "z"]], atol=1e-6)
+    np.testing.assert_allclose(
+        back[["u0", "u1", "u2"]], prts[["u0", "u1", "u2"]], atol=1e-12
+    )
+    gc_back = guiding_center.to_guiding_center(back, q, m, fields)
+    np.testing.assert_allclose(gc_back[["x", "y", "z"]], gc[["x", "y", "z"]], atol=1e-6)
+    np.testing.assert_allclose(gc_back.u1, gc.u1, rtol=1e-10)
+
+
+def test_mu_and_drift_of_a_particle_in_crossed_fields():
+    """mu does not oscillate with the gyrophase once the E x B drift is taken out of
+    u_perp, and the guiding center moves with the E x B velocity"""
+    q, m = constants.e, constants.m_p
+    B_0 = 1e-8
+    E_0 = 0.01 * constants.c * B_0  # beta_E = 0.01, along -y for E along x
+    fields = emfields.uniform_cxx(
+        B_0=np.array([0.0, 0.0, B_0]), E_0=np.array([E_0, 0.0, 0.0])
+    )
+    u0 = np.array([0.0, 0.05, 0.0])  # u_gyro / beta_E = 5
+    om = q * B_0 / m
+    n_gyro = 10
+    prts = pd.DataFrame(
+        [[0, 0.0, 0.0, 0.0, 0.0, *u0, make_state()]],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
+    )
+    _, df = integrator.boris_cxx(fields, q, m).integrate(
+        prts,
+        t_final=n_gyro * 2 * np.pi / om,
+        dt_max_gyro=0.01,
+        snapshot_interval_steps=1,
+    )
+    gc = guiding_center.to_guiding_center(df, q, m, fields)
+
+    u_perp = np.linalg.norm(df[["u0", "u1"]].to_numpy(), axis=1)
+    mu_naive = 0.5 * u_perp**2 / B_0
+    assert np.std(mu_naive) / np.mean(mu_naive) > 0.1
+    assert np.std(gc.u1) / np.mean(gc.u1) < 5e-3
+
+    v_E = E_0 / B_0  # m/s, along -y
+    assert np.polyfit(gc.time, gc.y, 1)[0] == pytest.approx(-v_E, rel=2e-2)
+    assert np.std(gc.x) < 0.05 * np.linalg.norm(u0) * constants.c / om
