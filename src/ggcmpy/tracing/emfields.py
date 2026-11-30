@@ -130,6 +130,38 @@ class dipole_cxx(_openggcm.emfields_dipole):  # type: ignore[misc]
         return np.asarray(super().E(t, r))
 
 
+class harris_sheet_python:
+    """
+    A Harris-like current sheet, B = (B0 tanh(z / L), 0, Bn), E = 0, with the Jacobian.
+    At the center of the sheet the field line has the radius of curvature
+    R_c = L Bn / B0.
+    """
+
+    def __init__(self, B0: float, Bn: float, L: float) -> None:
+        self.B0, self.Bn, self.L = B0, Bn, L
+
+    def B(self, _t: float, r: ArrayLike) -> np.ndarray:
+        return np.array([self.B0 * np.tanh(np.asarray(r)[2] / self.L), 0.0, self.Bn])
+
+    def E(self, _t: float, _r: ArrayLike) -> np.ndarray:
+        return np.zeros(3)
+
+    def JB(self, _t: float, r: ArrayLike) -> np.ndarray:
+        JB = np.zeros((3, 3))
+        JB[0, 2] = self.B0 / self.L / np.cosh(np.asarray(r)[2] / self.L) ** 2
+        return JB
+
+
+class harris_sheet_cxx(_openggcm.emfields_harris_sheet):  # type: ignore[misc]
+    """The Harris-like current sheet of harris_sheet_python, in C++."""
+
+    def B(self, t: float, r: ArrayLike) -> np.ndarray:
+        return np.asarray(super().B(t, r))
+
+    def E(self, t: float, r: ArrayLike) -> np.ndarray:
+        return np.asarray(super().E(t, r))
+
+
 class interpolator_python:
     """
     A class for interpolating electromagnetic field components from a xarray.Dataset.

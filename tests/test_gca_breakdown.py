@@ -17,7 +17,7 @@ import pandas as pd
 import pytest
 
 from ggcmpy import constants
-from ggcmpy.tracing import guiding_center, integrator, state
+from ggcmpy.tracing import emfields, guiding_center, integrator, state
 from ggcmpy.tracing.common import make_state
 
 Q, M = -constants.e, constants.m_e
@@ -27,22 +27,8 @@ RHO = M * constants.c * U * np.sin(ALPHA) / (abs(Q) * BN)  # m
 U_PAR = U * np.cos(ALPHA)
 
 
-class Sheet:
-    """B = (B0 tanh(z / L), 0, Bn), E = 0, in SI units"""
-
-    def __init__(self, L: float) -> None:
-        self.L = L
-
-    def B(self, _t: float, r: np.ndarray) -> np.ndarray:
-        return np.array([B0 * np.tanh(r[2] / self.L), 0.0, BN])
-
-    def E(self, _t: float, _r: np.ndarray) -> np.ndarray:
-        return np.zeros(3)
-
-    def JB(self, _t: float, r: np.ndarray) -> np.ndarray:
-        JB = np.zeros((3, 3))
-        JB[0, 2] = B0 / self.L / np.cosh(r[2] / self.L) ** 2
-        return JB
+def Sheet(L: float) -> emfields.harris_sheet_python:
+    return emfields.harris_sheet_python(B0, BN, L)
 
 
 def kappa2(L: float) -> float:

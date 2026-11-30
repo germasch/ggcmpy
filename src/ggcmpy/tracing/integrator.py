@@ -794,3 +794,68 @@ class gc_integrator_cxx(_openggcm.tracing.gca):  # type: ignore[misc]
             gcs, t_final, dt_max=dt_max, events=tuple(events), **kwargs
         )
         return particles_cxx_to_pandas(gcs), particles_cxx_to_pandas(snapshots)
+
+
+class tracer_cxx(_openggcm.tracing.tracer):  # type: ignore[misc]
+    """
+    Particles and guiding centers in one integrator, in C++. Each row is followed as
+    what its GCA bit says, with the Boris pusher or the guiding-center integrator, and
+    switches by itself: a guiding center that violates the GCA conditions (see
+    gc_integrator) becomes a particle at its last valid step; a particle becomes a
+    guiding center when, after min_dwell_gyro gyroperiods as a particle, the guiding
+    center it maps to meets the GCA conditions with eps_enter < eps_max. Both kinds of
+    rows may be mixed, and the output rows are of either kind.
+
+    The fields must be C++ fields that provide JB, in grid units with the scales, as
+    for boris_cxx and gc_integrator_cxx.
+    """
+
+    def __init__(
+        self,
+        fields: emfields.emfields,
+        q: float = constants.e,
+        m: float = constants.m_e,
+        scale_B: float = 1.0,
+        scale_E: float = 1.0,
+        scale_r: float = 1.0,
+    ):
+        super().__init__(
+            fields, q, m, scale_B=scale_B, scale_E=scale_E, scale_r=scale_r
+        )
+        self._fields = fields  # the C++ class only references the fields
+
+    def integrate(
+        self,
+        prts_df: pd.DataFrame,
+        t_final: float,
+        dt_max: float | None = None,
+        events: Sequence[_openggcm.tracing.event] = (),
+        **kwargs: Any,
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """
+        Integrate the rows in prts_df to t_final (s). Returns (final_df, snapshots_df),
+        as boris_cxx.
+
+        Args:
+            prts_df: columns id, time, x, y, z, u0, u1, u2 and state, particle rows
+                (GCA bit clear) or guiding-center rows (set), in any mix.
+            dt_max: maximum step of the Boris pusher and of the GCA solver, in s.
+            events: C++ events, as for boris_cxx.
+            dt_max_gyro, rtol, eps_max, eps_enter, handoff_every_steps,
+            min_dwell_gyro, snapshot_interval_steps, snapshot_on_equator_crossing:
+                keyword arguments; see the C++ tracer_params.
+        """
+        if "state" not in prts_df:
+            msg = "tracer_cxx.integrate: rows need a state column"
+            raise ValueError(msg)
+        prts = _openggcm.tracing.particles(
+            prts_df["id"].to_numpy(),
+            prts_df["time"].to_numpy(),
+            prts_df[["x", "y", "z"]].to_numpy(),
+            np.asarray(prts_df[U_COLUMNS], dtype=float),
+            prts_df["state"].to_numpy(dtype=np.int32),
+        )
+        snapshots = self.push(
+            prts, t_final, dt_max=dt_max, events=tuple(events), **kwargs
+        )
+        return particles_cxx_to_pandas(prts), particles_cxx_to_pandas(snapshots)
