@@ -344,3 +344,72 @@ TEST(tracing, gca_stops_at_an_event)
   EXPECT_GT(gcs.r(0)[2], 0.0);
   EXPECT_LT(gcs.t(0), 1.0);
 }
+
+TEST(tracing, boris_advance_hands_off_when_asked)
+{
+  emfields_uniform fields(double3{0.0, 0.0, 0.0}, double3{0.0, 0.0, 1e-6});
+  tracing::boris pusher(fields, -constants::e, constants::m_e);
+  double t = 0.0, t_handoff = 5e-6;
+  double3 x{0.0, 0.0, 0.0}, u{0.1, 0.0, 0.0};
+  auto s = tracing::state_type::VALID;
+  int step = 0;
+  tracing::particles snapshots;
+  tracing::handoff_check check =
+      [&](double t_, const double3 &, const double3 &)
+  { return t_ >= t_handoff; };
+
+  auto why = pusher.advance(0, t, x, u, s, step, 1e-4, std::nullopt, 1e-7, 0.1,
+                            std::nullopt, false, {}, snapshots, &check, 4);
+  EXPECT_EQ(why, tracing::exit_reason::handoff);
+  EXPECT_EQ(s, tracing::state_type::VALID); // no reason set
+  EXPECT_GE(t, t_handoff);
+  EXPECT_EQ(step % 4, 0);
+
+  // without the check it carries on to t_final
+  why = pusher.advance(0, t, x, u, s, step, 1e-4, std::nullopt, 1e-7, 0.1,
+                       std::nullopt, false, {}, snapshots);
+  EXPECT_EQ(why, tracing::exit_reason::finished);
+  EXPECT_GE(t, 1e-4);
+}
+
+TEST(tracing, gca_advance_hands_off_on_violation)
+{
+  // far from a thin sheet, valid, moving towards it: GCA is violated on the way
+  const double L = 1e5;
+  sheet_fields fields(L);
+  tracing::gca gca(fields, -constants::e, constants::m_e);
+  auto run = [&](bool handoff)
+  {
+    double t = 0.0;
+    double3 r{0.0, 0.0, 8.0 * L}, u{-0.14, 2.0e6, 0.0};
+    auto s = tracing::with_gca(tracing::state_type::VALID);
+    int step = 0;
+    tracing::particles snapshots;
+    auto why = gca.advance(0, t, r, u, s, step, 0.5, std::nullopt, std::nullopt,
+                           1e-8, 0.1, false, {}, snapshots, handoff);
+    return std::make_tuple(why, s, t, r);
+  };
+
+  auto [why, s, t, r] = run(false);
+  EXPECT_EQ(why, tracing::exit_reason::terminal);
+  EXPECT_EQ(s, tracing::with_gca(tracing::state_type::GCA_VIOLATED));
+  EXPECT_LT(t, 0.5);
+  EXPECT_GT(t, 0.0);
+
+  auto [why2, s2, t2, r2] = run(true);
+  EXPECT_EQ(why2, tracing::exit_reason::handoff);
+  EXPECT_EQ(s2, tracing::with_gca(tracing::state_type::VALID));
+  EXPECT_EQ(t2, t); // the same last valid step
+  EXPECT_EQ(r2[2], r[2]);
+
+  // a violation at the start is a handoff, too
+  double t0 = 0.0;
+  double3 r0{0.0, 0.0, 0.0}, u0{0.14, 2.0e6, 0.0};
+  auto s0 = tracing::with_gca(tracing::state_type::VALID);
+  int step0 = 0;
+  tracing::particles snapshots;
+  EXPECT_EQ(gca.advance(0, t0, r0, u0, s0, step0, 0.5, std::nullopt,
+                        std::nullopt, 1e-8, 0.1, false, {}, snapshots, true),
+            tracing::exit_reason::handoff);
+  EXPECT_EQ(t0, 0.0);
+}

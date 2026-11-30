@@ -20,6 +20,7 @@
 #include <openggcm/tracing/events.hxx>
 #include <openggcm/tracing/particle.hxx>
 #include <openggcm/tracing/rk45.hxx>
+#include <openggcm/tracing/segment.hxx>
 #include <openggcm/util.hxx>
 
 #include <algorithm>
@@ -52,6 +53,89 @@ public:
     return "gca(emfields=" + emfields_.get().repr() + ")";
   }
 
+  // Advance one guiding center from (t, r, u, s), where step is the number of
+  // steps it has taken (for the snapshots), until t_final or a terminal
+  // condition (the reason is put in s). With handoff_on_violation, a GCA
+  // violation, at the start or at the end of a step, returns handoff instead,
+  // with the last valid state and no reason set in s. Snapshots are appended to
+  // snapshots, with the id of the particle.
+  exit_reason advance(std::size_t id, double &t, double3 &r, double3 &u,
+                      state_type &s, int &step, double t_final,
+                      std::optional<double> dt_max,
+                      std::optional<int> snapshot_interval_steps, double rtol,
+                      double eps_max, bool snapshot_on_equator_crossing,
+                      const std::vector<std::unique_ptr<event>> &events,
+                      particles &snapshots,
+                      bool handoff_on_violation = false) const
+  {
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    vec y = to_si(r, u);
+    state_type code = start_code(t, y, eps_max, events);
+    if (!is_valid(code))
+    {
+      if (handoff_on_violation && code == state_type::GCA_VIOLATED)
+      {
+        return exit_reason::handoff;
+      }
+      s = with_gca(code);
+      return exit_reason::terminal;
+    }
+
+    auto rhs = [this](double t_, const vec &y_) { return this->rhs(t_, y_); };
+    // the gyrophase does not feed back, so it is out of the step control
+    rk45<6> solver(rhs, t, y, t_final, rtol,
+                   {1e-6, 1e-6, 1e-6, 1e-6, 1e-6, inf}, dt_max.value_or(inf));
+    exit_reason why = exit_reason::finished;
+    while (true)
+    {
+      if (snapshot_interval_steps.has_value() &&
+          step % snapshot_interval_steps.value() == 0)
+      {
+        push_row(snapshots, id, t, y,
+                 snapshot_state(s, state_type::SNAPSHOT_INTERVAL));
+      }
+      if (solver.status() != rk45<6>::status_type::running)
+      {
+        break;
+      }
+      if (!solver.step())
+      {
+        s = with_gca(state_type::SOLVER_FAILED);
+        why = exit_reason::terminal;
+        break;
+      }
+      double t_new = solver.t();
+      const vec &y_new = solver.y();
+      code = step_code(t_new, y_new, eps_max, events);
+      if (!is_valid(code))
+      {
+        if (handoff_on_violation && code == state_type::GCA_VIOLATED)
+        {
+          why = exit_reason::handoff;
+        }
+        else
+        {
+          s = with_gca(code);
+          why = exit_reason::terminal;
+        }
+        break;
+      }
+      if (snapshot_on_equator_crossing && ((y[2] <= 0.0 && y_new[2] >= 0.0) ||
+                                           (y[2] >= 0.0 && y_new[2] <= 0.0)))
+      {
+        double t_x = find_crossing(solver);
+        push_row(snapshots, id, t_x, solver.interpolate(t_x),
+                 snapshot_state(s, state_type::SNAPSHOT_EQUATOR));
+      }
+      t = t_new;
+      y = y_new;
+      step++;
+    }
+    r = to_grid_r(y);
+    u = to_grid_u(y);
+    return why;
+  }
+
   // Integrate the guiding-center rows to t_final. The final states replace
   // the rows, the snapshots are returned.
   particles push(particles &gcs, double t_final, std::optional<double> dt_max,
@@ -59,7 +143,6 @@ public:
                  double eps_max, bool snapshot_on_equator_crossing,
                  const std::vector<std::unique_ptr<event>> &events = {}) const
   {
-    constexpr double inf = std::numeric_limits<double>::infinity();
     particles snapshots;
     for (std::size_t n = 0; n < gcs.size(); ++n)
     {
@@ -69,59 +152,15 @@ public:
                                     "guiding-center rows (GCA bit set)");
       }
       double t = gcs.t(n);
+      double3 r = gcs.r(n), u = gcs.u(n);
       state_type s = gcs.state(n);
-      vec y = to_si(gcs.r(n), gcs.u(n));
-      state_type code = start_code(t, y, eps_max, events);
-      if (!is_valid(code))
-      {
-        gcs.state(n) = with_gca(code);
-        continue;
-      }
-
-      auto rhs = [this](double t_, const vec &y_) { return this->rhs(t_, y_); };
-      // the gyrophase does not feed back, so it is out of the step control
-      rk45<6> solver(rhs, t, y, t_final, rtol,
-                     {1e-6, 1e-6, 1e-6, 1e-6, 1e-6, inf}, dt_max.value_or(inf));
       int step = 0;
-      while (true)
-      {
-        if (snapshot_interval_steps.has_value() &&
-            step % snapshot_interval_steps.value() == 0)
-        {
-          push_row(snapshots, gcs.id(n), t, y,
-                   snapshot_state(s, state_type::SNAPSHOT_INTERVAL));
-        }
-        if (solver.status() != rk45<6>::status_type::running)
-        {
-          break;
-        }
-        if (!solver.step())
-        {
-          s = with_gca(state_type::SOLVER_FAILED);
-          break;
-        }
-        double t_new = solver.t();
-        const vec &y_new = solver.y();
-        code = step_code(t_new, y_new, eps_max, events);
-        if (!is_valid(code))
-        {
-          s = with_gca(code);
-          break;
-        }
-        if (snapshot_on_equator_crossing && ((y[2] <= 0.0 && y_new[2] >= 0.0) ||
-                                             (y[2] >= 0.0 && y_new[2] <= 0.0)))
-        {
-          double t_x = find_crossing(solver);
-          push_row(snapshots, gcs.id(n), t_x, solver.interpolate(t_x),
-                   snapshot_state(s, state_type::SNAPSHOT_EQUATOR));
-        }
-        t = t_new;
-        y = y_new;
-        step++;
-      }
+      advance(gcs.id(n), t, r, u, s, step, t_final, dt_max,
+              snapshot_interval_steps, rtol, eps_max,
+              snapshot_on_equator_crossing, events, snapshots);
       gcs.t(n) = t;
-      gcs.r(n) = to_grid_r(y);
-      gcs.u(n) = to_grid_u(y);
+      gcs.r(n) = r;
+      gcs.u(n) = u;
       gcs.state(n) = s;
     }
     return snapshots;
