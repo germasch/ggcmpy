@@ -364,3 +364,30 @@ def test_is_gca_follows_the_state_bit():
     )
     with pytest.raises(ValueError, match="GCA bit"):
         _is_gca(mixed)
+
+
+def test_hybrid_needs_a_cxx_interpolator():
+    with pytest.raises(ValueError, match="C\\+\\+ interpolator"):
+        TraceSimulation(
+            make_dataset(), -constants.e, constants.m_e,
+            interpolator=emfields.yee_tsc_python, hybrid=True,
+        )  # fmt: skip
+
+
+def test_hybrid_traces_particles_and_guiding_centers_over_frames():
+    """in a uniform field the particle becomes a guiding center after the dwell time,
+    and ends where the guiding-center seed does"""
+    sim = TraceSimulation(make_dataset(), -constants.e, constants.m_e, hybrid=True)
+    prts = make_prts()
+    gcs = sim.to_gc(prts).assign(id=1.0)
+    seed = pd.concat([prts, gcs], ignore_index=True)
+    final, _ = sim.trace(seed, rtol=1e-6)
+
+    assert (final["state"].to_numpy() & GCA).all()
+    cols = ["x", "y", "z", "u0", "u1"]
+    by_id = final.set_index("id")[cols]
+    np.testing.assert_allclose(by_id.loc[0.0], by_id.loc[1.0], rtol=1e-3, atol=1e-7)
+    ref, _ = TraceSimulation(make_dataset(), -constants.e, constants.m_e).trace(
+        gcs, rtol=1e-6
+    )
+    np.testing.assert_allclose(by_id.loc[1.0], ref[cols].iloc[0], rtol=1e-6, atol=1e-9)

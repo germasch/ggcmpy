@@ -76,6 +76,7 @@ class TraceSimulation:
         scale_r: float = constants.radius_earth,
         interpolator: Callable[[xr.Dataset], emfields_jb] = emfields.yee_tsc_cxx,
         interpolate_in_time: bool = False,
+        hybrid: bool = False,
     ):
         """
         Args:
@@ -87,6 +88,10 @@ class TraceSimulation:
                 linear in time between frames n and n+1; the last frame has no next
                 frame, so it cannot be set (with a single frame, construction fails).
                 If False, each frame's field is constant over its interval.
+            hybrid: if True, trace with the unified integrator (integrator.tracer_cxx)
+                instead of Boris or the guiding-center integrator alone: every row
+                switches between the two by itself, and seeds may mix particles and
+                guiding centers. Needs a C++ interpolator.
         """
         self.ds = ds
         self.q = q
@@ -96,6 +101,7 @@ class TraceSimulation:
         self.scale_r = scale_r
         self.interpolator = interpolator
         self.interpolate_in_time = interpolate_in_time
+        self.hybrid = hybrid
         # frame times in seconds from the start of the simulation
         ds_time = ds.time.to_numpy()
         self._times = (ds_time - ds_time[0]) / np.timedelta64(1, "s")
@@ -135,6 +141,20 @@ class TraceSimulation:
         else:
             fields = self._frame_fields(frame)
         self.fields = fields
+        if self.hybrid:
+            if not isinstance(fields, _openggcm.emfields):
+                msg = (
+                    "hybrid tracing needs a C++ interpolator, e.g. emfields.yee_tsc_cxx"
+                )
+                raise ValueError(msg)
+            self.tracer = integrator.tracer_cxx(
+                fields,
+                q=self.q,
+                m=self.m,
+                scale_B=self.scale_B,
+                scale_E=self.scale_E,
+                scale_r=self.scale_r,
+            )
         pusher = (
             integrator.boris_cxx
             if isinstance(self.fields, _openggcm.emfields)
@@ -168,7 +188,9 @@ class TraceSimulation:
         Trace particles or guiding centers through one frame. Times are from the
         start of the simulation, so t_final defaults to the time of the next frame.
 
-        The integrator follows the seed: guiding centers (rows with the GCA bit set in
+        With hybrid=True the unified tracer is used, and the seed may mix particles and
+        guiding centers; the output rows are of either kind (see the GCA bit).
+        Otherwise the integrator follows the seed: guiding centers (rows with the GCA bit set in
         state) go to the guiding-center integrator, particles to Boris. The seed needs
         a state column. Keyword arguments go to the integrator unchanged.
         """
@@ -178,6 +200,8 @@ class TraceSimulation:
         if not {"x", "y", "z", *U_COLUMNS} <= set(prts0.columns):
             msg = "seed must have the columns x, y, z, u0, u1, u2 (and state)"
             raise ValueError(msg)
+        if self.hybrid:
+            return self.tracer.integrate(prts0, t_final, **kwargs)
         if _is_gca(prts0):
             return self.gca.integrate(prts0, t_final, **kwargs)
         return self.boris.integrate(prts0, t_final=t_final, **kwargs)
@@ -212,7 +236,7 @@ class TraceSimulation:
         snapshots = []
         for frame in frames:
             state, snaps = self.trace_one_frame(state, frame=frame, **kwargs)
-            if _is_gca(state):
+            if not self.hybrid and _is_gca(state):
                 state = state[GC_STATE_COLUMNS]
             snapshots.append(snaps)
         return state, pd.concat(snapshots, ignore_index=True)
