@@ -24,4 +24,10 @@ inline double dot(double3 x, double3 y)
   return x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
 }
 
+inline double3 cross(const double3 &x, const double3 &y)
+{
+  return {x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2],
+          x[0] * y[1] - x[1] * y[0]};
+}
+
 } // namespace openggcm

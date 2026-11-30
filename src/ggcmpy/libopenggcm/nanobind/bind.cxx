@@ -9,6 +9,7 @@
 #include <openggcm/emfields.hxx>
 #include <openggcm/tracing/boris.hxx>
 #include <openggcm/tracing/events.hxx>
+#include <openggcm/tracing/guiding_center.hxx>
 #include <openggcm/tracing/particle.hxx>
 
 #include <nanobind/stl/detail/nb_array.h>
@@ -394,4 +395,15 @@ NB_MODULE(_openggcm, m)
           "snapshot_interval_steps"_a = nb::none(),
           "snapshot_on_equator_crossing"_a = false,
           "events"_a = nb::make_tuple());
+
+  // ------------------------------------------------------------------
+  // guiding_center: particle rows <-> guiding-center rows
+  nb::class_<guiding_center>(tracing, "guiding_center")
+      // keeps a reference to emfields, as boris does
+      .def(nb::init<const emfields &, double, double, double, double, double>(),
+           "emfields"_a, "q"_a, "m"_a, "scale_B"_a = 1.0, "scale_E"_a = 1.0,
+           "scale_r"_a = 1.0, nb::keep_alive<1, 2>())
+      .def("to_guiding_center", &guiding_center::to_guiding_center, "prts"_a)
+      .def("from_guiding_center", &guiding_center::from_guiding_center,
+           "gcs"_a);
 }

@@ -47,6 +47,22 @@ inline bool is_valid(state_type s)
   return (static_cast<std::int32_t>(s) >> state_info_shift) == 0;
 }
 
+// The state with the GCA bit set / cleared, and the info kept
+inline state_type with_gca(state_type s)
+{
+  return static_cast<state_type>(static_cast<std::int32_t>(s) | state_gca);
+}
+
+inline state_type without_gca(state_type s)
+{
+  return static_cast<state_type>(static_cast<std::int32_t>(s) & ~state_gca);
+}
+
+inline bool is_gca(state_type s)
+{
+  return (static_cast<std::int32_t>(s) & state_gca) != 0;
+}
+
 // State of a snapshot row: a row with info is kept, any other gets the snapshot
 // reason as info and keeps its GCA bit.
 inline state_type snapshot_state(state_type s, state_type c)
