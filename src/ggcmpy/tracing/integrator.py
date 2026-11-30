@@ -7,7 +7,7 @@ Test Particle Integrators
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import ClassVar, Protocol
+from typing import Any, ClassVar, Protocol
 
 import numpy as np
 import pandas as pd
@@ -727,3 +727,63 @@ class gc_integrator:
         # every row of the GCA integrator has the GCA bit set
         df["state"] = np.broadcast_to(np.asarray(codes, dtype=int) | GCA, (len(df),))
         return df
+
+
+class gc_integrator_cxx(_openggcm.tracing.gca):  # type: ignore[misc]
+    """
+    Guiding-center integrator implemented in C++, with the equations and the units of
+    gc_integrator. The fields must be C++ fields that provide JB (e.g.
+    emfields.dipole_cxx, yee_tsc_cxx).
+
+    Unlike gc_integrator it follows the Boris pusher: the conditions (invalid fields,
+    GCA violated, events) are checked at the end of each step, so a guiding center
+    stops at the last step before it, and snapshots are every snapshot_interval_steps
+    steps. Equator crossings are interpolated within the step.
+    """
+
+    def __init__(
+        self,
+        fields: emfields.emfields,
+        q: float = constants.e,
+        m: float = constants.m_e,
+        scale_B: float = 1.0,
+        scale_E: float = 1.0,
+        scale_r: float = 1.0,
+    ):
+        super().__init__(
+            fields, q, m, scale_B=scale_B, scale_E=scale_E, scale_r=scale_r
+        )
+        self._fields = fields  # the C++ class only references the fields
+
+    def integrate(
+        self,
+        gcs_df: pd.DataFrame,
+        t_final: float,
+        dt_max: float | None = None,
+        events: Sequence[_openggcm.tracing.event] = (),
+        **kwargs: Any,
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """
+        Integrate the guiding centers in gcs_df to t_final (s). Returns (final_df,
+        snapshots_df), as gc_integrator.
+
+        Args:
+            gcs_df: columns id, time, x, y, z, u0 = u_par, u1 = mu, u2 = phi and state
+                (the GCA bit set), as returned by guiding_center.to_guiding_center.
+            dt_max: maximum step in s.
+            events: C++ events, as for boris_cxx.
+            rtol, eps_max, snapshot_interval_steps, snapshot_on_equator_crossing:
+                keyword arguments, see gc_integrator and boris_cxx.
+        """
+        require_state(gcs_df, gca=True, who="gc_integrator_cxx.integrate")
+        gcs = _openggcm.tracing.particles(
+            gcs_df["id"].to_numpy(),
+            gcs_df["time"].to_numpy(),
+            gcs_df[["x", "y", "z"]].to_numpy(),
+            np.asarray(gcs_df[U_COLUMNS], dtype=float),
+            gcs_df["state"].to_numpy(dtype=np.int32),
+        )
+        snapshots = self.push(
+            gcs, t_final, dt_max=dt_max, events=tuple(events), **kwargs
+        )
+        return particles_cxx_to_pandas(gcs), particles_cxx_to_pandas(snapshots)

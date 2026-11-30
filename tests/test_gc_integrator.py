@@ -522,3 +522,63 @@ def test_gyrophase_follows_a_boris_orbit_in_a_dipole():
     )
     # 20 gyrations at rho/L ~ 1e-3 is about 0.1 rad
     assert np.abs(dphi).max() < 0.3
+
+
+def _dipole_seed(
+    u: float = 0.4, alpha: float = np.pi / 3, r: float = 5.0
+) -> pd.DataFrame:
+    """a guiding center on the x axis in an Earth dipole, from a particle there"""
+    x0 = np.array([r * constants.radius_earth, 0.0, 0.0])
+    u0 = u * np.array([0.0, np.sin(alpha), np.cos(alpha)])
+    return pd.DataFrame(
+        [[0, 0.0, *x0, *u0, make_state()]],
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"],
+    )
+
+
+@pytest.mark.parametrize(("q", "m", "u"), [(-constants.e, constants.m_e, 0.4)])
+def test_gc_integrator_cxx_matches_python(q, m, u):
+    """the same method and tolerances as the Python integrator: a bounce in a dipole
+    gives the same final state and the same equator crossings"""
+    moment = np.array([0.0, 0.0, -8.0e22])
+    py, cxx = emfields.dipole_python(moment), emfields.dipole_cxx(moment)
+    gcs = guiding_center.to_guiding_center(_dipole_seed(u), q, m, py)
+    om = abs(q) * np.linalg.norm(py.B(0.0, gcs[["x", "y", "z"]].to_numpy()[0])) / m
+    t_final = 2.0  # s, about one bounce of a 100 keV electron at L = 5
+
+    final_py, snaps_py = integrator.gc_integrator(py, q, m).integrate(
+        gcs, t_final, snapshot_on_equator_crossing=True
+    )
+    final_cxx, snaps_cxx = integrator.gc_integrator_cxx(cxx, q, m).integrate(
+        gcs, t_final, snapshot_on_equator_crossing=True
+    )
+    assert om > 0
+    assert final_cxx.state.iloc[0] == final_py.state.iloc[0] == make_state(gca=True)
+    assert final_cxx.time.iloc[0] == pytest.approx(t_final)
+    for col in ["x", "y", "z"]:
+        assert final_cxx[col].iloc[0] == pytest.approx(final_py[col].iloc[0], abs=1.0)
+    assert final_cxx.u0.iloc[0] == pytest.approx(final_py.u0.iloc[0], rel=1e-7)
+    assert final_cxx.u1.iloc[0] == pytest.approx(final_py.u1.iloc[0], rel=1e-9)
+    dphi = np.angle(np.exp(1j * (final_cxx.u2.iloc[0] - final_py.u2.iloc[0])))
+    assert abs(dphi) < 1e-4
+
+    assert len(snaps_cxx) == len(snaps_py) > 0
+    np.testing.assert_allclose(snaps_cxx.time, snaps_py.time, rtol=1e-9)
+    np.testing.assert_allclose(snaps_cxx.x, snaps_py.x, atol=1.0)
+
+
+def test_gc_integrator_cxx_snapshots_every_n_steps_and_needs_gca_rows():
+    moment = np.array([0.0, 0.0, -8.0e22])
+    cxx = emfields.dipole_cxx(moment)
+    q, m = -constants.e, constants.m_e
+    prts = _dipole_seed()
+    gc = integrator.gc_integrator_cxx(cxx, q, m)
+    with pytest.raises(ValueError, match="guiding-center"):
+        gc.integrate(prts, 1.0)
+
+    gcs = guiding_center.to_guiding_center(prts, q, m, cxx)
+    final, snaps = gc.integrate(gcs, 0.5, snapshot_interval_steps=2)
+    assert len(final) == 1
+    assert len(snaps) >= 2
+    assert (snaps.state == make_state(state.SNAPSHOT_INTERVAL, gca=True)).all()
+    assert snaps.time.is_monotonic_increasing
