@@ -274,7 +274,8 @@ TEST(tracing, gca_stops_in_a_thin_current_sheet_and_not_in_a_thick_one)
     {
       EXPECT_EQ(gcs.state(0),
                 tracing::with_gca(tracing::state_type::GCA_VIOLATED));
-      EXPECT_LT(gcs.t(0), 0.1 * t_final);
+      // the bend of the field line at the center already says kappa^2 < 10
+      EXPECT_EQ(gcs.t(0), 0.0);
     }
   }
 }

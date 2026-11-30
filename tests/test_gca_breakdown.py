@@ -108,6 +108,20 @@ def test_gca_stops_before_the_sheet_is_too_thin(L):
     assert abs(final.z.iloc[0]) < 0.2 * L
 
 
+@pytest.mark.parametrize(("L", "starts"), [(1e5, False), (6e5, False), (4e6, True)])
+def test_gca_is_refused_at_the_center_of_a_thin_sheet(L, starts):
+    """|grad B| = 0 at the center, so the bend of the field line is what tells: the GCA
+    does not start where kappa^2 < 10 (rho / R_c > eps_max = 0.1), though it is
+    at z = 0"""
+    fields = Sheet(L)
+    gcs = guiding_center.to_guiding_center(seed(), Q, M, fields)
+    final, _ = integrator.gc_integrator(fields, Q, M).integrate(gcs, 1e-6)
+    assert (final.state.iloc[0] == make_state(gca=True)) == starts
+    if not starts:
+        assert final.state.iloc[0] == make_state(state.GCA_VIOLATED, gca=True)
+        assert final.time.iloc[0] == 0.0
+
+
 def test_mu_is_not_conserved_in_a_thin_sheet():
     """the reference for the stops above: at kappa^2 ~ 0.5, Boris's mu ends far from
     its initial value, with the same seed, so a GCA that carried on would be wrong"""

@@ -495,7 +495,8 @@ class gc_integrator:
         guiding_center.to_guiding_center, in grid units. Returns (final_df,
         snapshots_df) in the same units, with a state column (state). Each
         particle stops at its first event: invalid field data, or a GCA violation
-        (|E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max). Its last row is the
+        (|E_perp| >= c B, |dX/dt| >= c, or rho / L >= eps_max, with L the scale length of
+        |B| or the radius of curvature of the field line, whichever is shorter). Its last row is the
         state at that event, with the code of that event. final_df has one row per
         particle; snapshots_df has the samples every snapshot_interval seconds (plus
         start and the stop time), and, if snapshot_on_equator_crossing, the states
@@ -581,9 +582,15 @@ class gc_integrator:
         b_unit = B / B_mag
         E = self.E(t, x)
         E_perp = E - np.dot(E, b_unit) * b_unit
-        grad_B = self.JB(t, x).T @ b_unit
+        JB = self.JB(t, x)
+        grad_B = JB.T @ b_unit
+        # curvature of the field line, (b . grad) b; its radius R_c = 1 / |curvature|
+        curvature = (JB @ b_unit - b_unit * (b_unit @ JB @ b_unit)) / B_mag
         rho = np.sqrt(2.0 * self.m * y[4] / B_mag) / abs(self.q)
-        eps = rho * np.linalg.norm(grad_B) / B_mag
+        # rho over the scale length of B, or of the field line's bend: eps = 1 / kappa^2
+        # with kappa^2 = R_c / rho. The bend is what a current sheet has at its center,
+        # where |grad B| = 0.
+        eps = rho * max(np.linalg.norm(grad_B) / B_mag, np.linalg.norm(curvature))
         dxdt = self._rhs(t, y)[0:3]
         return {
             state.FIELD_INVALID: 1.0,

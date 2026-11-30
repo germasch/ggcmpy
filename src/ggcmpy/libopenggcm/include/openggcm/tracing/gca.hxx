@@ -240,14 +240,21 @@ private:
       return state_type::FIELD_INVALID;
     }
     double3 E_perp = f.E - dot(f.E, f.b) * f.b;
-    double3 grad_B;
+    double3 grad_B, JB_b;
     for (int j = 0; j < 3; ++j)
     {
       grad_B[j] =
           f.b[0] * f.JB(0, j) + f.b[1] * f.JB(1, j) + f.b[2] * f.JB(2, j);
+      JB_b[j] = f.JB(j, 0) * f.b[0] + f.JB(j, 1) * f.b[1] + f.JB(j, 2) * f.b[2];
     }
+    // curvature of the field line, (b . grad) b; its radius R_c = 1 /
+    // |curvature|
+    double3 curvature = (JB_b - f.b * dot(f.b, grad_B)) / f.B_mag;
     double rho = std::sqrt(2.0 * m_ * y[4] / f.B_mag) / std::abs(q_);
-    double eps = rho * norm(grad_B) / f.B_mag;
+    // rho over the scale length of B, or of the field line's bend: eps = 1 /
+    // kappa^2 with kappa^2 = R_c / rho. The bend is what a current sheet has
+    // at its center, where |grad B| = 0.
+    double eps = rho * std::max(norm(grad_B) / f.B_mag, norm(curvature));
     vec d = rhs(t, y);
     double3 dxdt{d[0], d[1], d[2]};
     if (constants::c * f.B_mag - norm(E_perp) < 0.0 ||
