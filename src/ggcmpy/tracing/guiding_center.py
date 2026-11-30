@@ -26,10 +26,12 @@ contracts by about rho / L, the gyroradius over the field's scale length.
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pandas as pd
 
-from ggcmpy import constants
+from ggcmpy import _openggcm, constants  # type: ignore[attr-defined]
 from ggcmpy.tracing import emfields
 from ggcmpy.tracing.common import GCA, U_COLUMNS, particle_u, require_state
 
@@ -161,6 +163,35 @@ class calc_guiding_center:
         raise ValueError(msg)
 
 
+def _convert_cxx(
+    method: str,
+    df: pd.DataFrame,
+    x: np.ndarray,
+    u: np.ndarray,
+    fields: Any,
+    q: float,
+    m: float,
+    scale_B: float,
+    scale_E: float,
+    scale_r: float,
+) -> np.ndarray:
+    """
+    Run the C++ conversion (method is "to_guiding_center" or "from_guiding_center") on
+    the rows of df, with positions x and u (n, 3) already read from it. Returns the
+    converted (n, 6) positions and u.
+    """
+    rows = _openggcm.tracing.particles(
+        np.arange(len(df), dtype=np.uint64),
+        df["time"].to_numpy(dtype=float),
+        np.ascontiguousarray(x),
+        np.ascontiguousarray(u),
+        df["state"].to_numpy(dtype=np.int32),
+    )
+    conv = _openggcm.tracing.guiding_center(fields, q, m, scale_B, scale_E, scale_r)
+    _, _, r_out, u_out, _ = getattr(conv, method)(rows).to_tuple()
+    return np.column_stack((r_out, u_out))
+
+
 def to_guiding_center(
     df: pd.DataFrame,
     q: float,
@@ -182,10 +213,15 @@ def to_guiding_center(
     u = particle_u(df, who="to_guiding_center")
     x = df[["x", "y", "z"]].to_numpy(dtype=float)
     t = df["time"].to_numpy(dtype=float)
-    calc_gc = calc_guiding_center(
-        fields, q, m, scale_B=scale_B, scale_E=scale_E, scale_r=scale_r
-    )
-    rows = [calc_gc(t[i], x[i], u[i]) for i in range(len(df))]
+    if isinstance(fields, _openggcm.emfields):
+        rows = _convert_cxx(
+            "to_guiding_center", df, x, u, fields, q, m, scale_B, scale_E, scale_r
+        )
+    else:
+        calc_gc = calc_guiding_center(
+            fields, q, m, scale_B=scale_B, scale_E=scale_E, scale_r=scale_r
+        )
+        rows = np.array([calc_gc(t[i], x[i], u[i]) for i in range(len(df))])
     gc = pd.DataFrame(rows, columns=["x", "y", "z", "u0", "u1", "u2"], index=df.index)
     gc.insert(0, "time", df["time"])
     gc.insert(0, "id", df["id"])
@@ -217,14 +253,19 @@ def from_guiding_center(
         msg = "from_guiding_center: the guiding-center rows have no gyrophase in u2"
         raise ValueError(msg)
     t = df["time"].to_numpy(dtype=float)
-    calc_gc = calc_guiding_center(
-        fields, q, m, scale_B=scale_B, scale_E=scale_E, scale_r=scale_r
-    )
-    out = np.empty((len(df), 6))
-    for i in range(len(df)):
-        out[i, :3], out[i, 3:] = calc_gc.to_particle(
-            t[i], x_gc[i], u[i, 0], u[i, 1], u[i, 2]
+    if isinstance(fields, _openggcm.emfields):
+        out = _convert_cxx(
+            "from_guiding_center", df, x_gc, u, fields, q, m, scale_B, scale_E, scale_r
         )
+    else:
+        calc_gc = calc_guiding_center(
+            fields, q, m, scale_B=scale_B, scale_E=scale_E, scale_r=scale_r
+        )
+        out = np.empty((len(df), 6))
+        for i in range(len(df)):
+            out[i, :3], out[i, 3:] = calc_gc.to_particle(
+                t[i], x_gc[i], u[i, 0], u[i, 1], u[i, 2]
+            )
     prts = pd.DataFrame(out, columns=["x", "y", "z", *U_COLUMNS], index=df.index)
     prts.insert(0, "time", df["time"])
     prts.insert(0, "id", df["id"])

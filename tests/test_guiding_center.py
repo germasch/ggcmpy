@@ -262,3 +262,60 @@ def test_mu_and_drift_of_a_particle_in_crossed_fields():
     v_E = E_0 / B_0  # m/s, along -y
     assert np.polyfit(gc.time, gc.y, 1)[0] == pytest.approx(-v_E, rel=2e-2)
     assert np.std(gc.x) < 0.05 * np.linalg.norm(u0) * constants.c / om
+
+
+def _assert_rows_close(a: pd.DataFrame, b: pd.DataFrame) -> None:
+    # the C++ dipole's mu0 differs from scipy's by ~1e-10, so positions (offsets
+    # ~ 1e4 m) differ by ~ 1e-6 m
+    np.testing.assert_allclose(
+        a[["x", "y", "z"]], b[["x", "y", "z"]], rtol=0, atol=1e-4
+    )
+    np.testing.assert_allclose(a.u0, b.u0, rtol=1e-9, atol=1e-12)
+    np.testing.assert_allclose(a.u1, b.u1, rtol=1e-9, atol=1e-12)
+    # u2 is a gyrophase for guiding-center rows (compare modulo 2 pi), else a momentum
+    if (a.state.to_numpy() & 1).all():
+        dphi = np.angle(np.exp(1j * (a.u2 - b.u2)))
+        np.testing.assert_allclose(dphi, 0.0, atol=1e-9)
+    else:
+        np.testing.assert_allclose(a.u2, b.u2, rtol=1e-9, atol=1e-12)
+    assert (a.state == b.state).all()
+
+
+@pytest.mark.parametrize("q", [constants.e, -constants.e])
+def test_cxx_conversions_match_python_in_a_dipole(q):
+    m = constants.m_e if q < 0 else constants.m_p
+    speed = 0.8 if q < 0 else 0.005
+    moment = np.array([0.0, 0.0, -8.0e22])
+    prts = _dipole_particles(seed=4, speed=speed)
+    py, cxx = emfields.dipole_python(moment), emfields.dipole_cxx(moment)
+
+    gc_py = guiding_center.to_guiding_center(prts, q, m, py)
+    gc_cxx = guiding_center.to_guiding_center(prts, q, m, cxx)
+    _assert_rows_close(gc_cxx, gc_py)
+    back_py = guiding_center.from_guiding_center(gc_py, q, m, py)
+    back_cxx = guiding_center.from_guiding_center(gc_cxx, q, m, cxx)
+    _assert_rows_close(back_cxx, back_py)
+    _assert_rows_close(back_cxx, prts)
+
+
+def test_cxx_conversions_match_python_with_E_and_scales():
+    """uniform fields with an E x B drift, in grid units (nT, mV/m, R_E)"""
+    scales = {"scale_B": 1e-9, "scale_E": 1e-3, "scale_r": constants.radius_earth}
+    B_0, E_0 = np.array([10.0, -20.0, 60.0]), np.array([3.0, 5.0, -1.0])
+    py = emfields.uniform_python(B_0=B_0, E_0=E_0)
+    cxx = emfields.uniform_cxx(B_0=B_0, E_0=E_0)
+    q, m = -constants.e, constants.m_e
+    rng = np.random.default_rng(5)
+    u = 0.3 * rng.normal(size=(10, 3))
+    prts = pd.DataFrame(
+        np.column_stack((np.arange(10), np.zeros(10), rng.normal(size=(10, 3)), u)),
+        columns=["id", "time", "x", "y", "z", "u0", "u1", "u2"],
+    )
+    prts["state"] = make_state()
+    gc_py = guiding_center.to_guiding_center(prts, q, m, py, **scales)
+    gc_cxx = guiding_center.to_guiding_center(prts, q, m, cxx, **scales)
+    _assert_rows_close(gc_cxx, gc_py)
+    back = guiding_center.from_guiding_center(gc_cxx, q, m, cxx, **scales)
+    # x is in R_E here and the offset is ~ 1e-5 R_E, so compare to 1e-12 R_E
+    np.testing.assert_allclose(back[["x", "y", "z"]], prts[["x", "y", "z"]], atol=1e-12)
+    np.testing.assert_allclose(back[["u0", "u1", "u2"]], u, atol=1e-12)
