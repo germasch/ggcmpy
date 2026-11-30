@@ -9,6 +9,7 @@
 #include <openggcm/emfields.hxx>
 #include <openggcm/tracing/boris.hxx>
 #include <openggcm/tracing/events.hxx>
+#include <openggcm/tracing/gca.hxx>
 #include <openggcm/tracing/guiding_center.hxx>
 #include <openggcm/tracing/particle.hxx>
 
@@ -406,4 +407,40 @@ NB_MODULE(_openggcm, m)
       .def("to_guiding_center", &guiding_center::to_guiding_center, "prts"_a)
       .def("from_guiding_center", &guiding_center::from_guiding_center,
            "gcs"_a);
+
+  // ------------------------------------------------------------------
+  // gca: guiding-center integrator
+  nb::class_<gca>(tracing, "gca")
+      // keeps a reference to emfields, as boris does
+      .def(nb::init<const emfields &, double, double, double, double, double>(),
+           "emfields"_a, "q"_a, "m"_a, "scale_B"_a = 1.0, "scale_E"_a = 1.0,
+           "scale_r"_a = 1.0, nb::keep_alive<1, 2>())
+      .def("__repr__", &gca::repr)
+      .def(
+          "push",
+          [](const gca &self, particles &gcs, double t_final,
+             std::optional<double> dt_max,
+             std::optional<int> snapshot_interval_steps, double rtol,
+             double eps_max, bool snapshot_on_equator_crossing,
+             nb::iterable events)
+          {
+            std::vector<std::unique_ptr<event>> owned;
+            for (nb::handle h : events)
+            {
+              const event *ev = nullptr;
+              if (!nb::try_cast(h, ev))
+              {
+                throw nb::type_error(
+                    "gca.push: events must be C++ events (the *_cxx ones)");
+              }
+              owned.push_back(ev->clone());
+            }
+            return self.push(gcs, t_final, dt_max, snapshot_interval_steps,
+                             rtol, eps_max, snapshot_on_equator_crossing,
+                             owned);
+          },
+          "gcs"_a, "t_final"_a, "dt_max"_a = nb::none(),
+          "snapshot_interval_steps"_a = nb::none(), "rtol"_a = 1e-8,
+          "eps_max"_a = 0.1, "snapshot_on_equator_crossing"_a = false,
+          "events"_a = nb::make_tuple());
 }
