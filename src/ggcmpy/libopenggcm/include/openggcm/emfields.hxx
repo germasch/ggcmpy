@@ -108,6 +108,41 @@ private:
   double3 m_; // magnetic moment
 };
 
+// A Harris-like current sheet, B = (B0 tanh(z / L), 0, Bn), E = 0, with the
+// analytic Jacobian. For tests and examples of where the guiding-center
+// approximation breaks down: at the center of the sheet the field line has the
+// radius of curvature R_c = L Bn / B0.
+class emfields_harris_sheet : public emfields
+{
+public:
+  emfields_harris_sheet(double B0, double Bn, double L)
+      : B0_(B0), Bn_(Bn), L_(L)
+  {
+  }
+
+  double3 E(double t, double3 r) const override { return {}; }
+  double3 B(double t, double3 r) const override
+  {
+    return {B0_ * std::tanh(r[2] / L_), 0.0, Bn_};
+  }
+
+  double33 JB(double t, double3 r) const override
+  {
+    double33 J = xt::zeros<double>({3, 3});
+    J(0, 2) = B0_ / L_ / sqr(std::cosh(r[2] / L_));
+    return J;
+  }
+
+  std::string repr() const override
+  {
+    return "emfields_harris_sheet(B0=" + std::to_string(B0_) +
+           ", Bn=" + std::to_string(Bn_) + ", L=" + std::to_string(L_) + ")";
+  }
+
+private:
+  double B0_, Bn_, L_;
+};
+
 namespace interpolate
 {
 

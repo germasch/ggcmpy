@@ -12,6 +12,7 @@
 #include <openggcm/tracing/gca.hxx>
 #include <openggcm/tracing/guiding_center.hxx>
 #include <openggcm/tracing/particle.hxx>
+#include <openggcm/tracing/tracer.hxx>
 
 #include <nanobind/stl/detail/nb_array.h>
 #include <xtensor/containers/xadapt.hpp>
@@ -280,6 +281,9 @@ NB_MODULE(_openggcm, m)
   nb::class_<emfields_dipole, emfields>(m, "emfields_dipole")
       .def(nb::init<double3>(), "m"_a);
 
+  nb::class_<emfields_harris_sheet, emfields>(m, "emfields_harris_sheet")
+      .def(nb::init<double, double, double>(), "B0"_a, "Bn"_a, "L"_a);
+
   using array1d = nb::ndarray<const double, nb::ndim<1>, nb::any_contig>;
   using array3d = nb::ndarray<const double, nb::ndim<3>, nb::any_contig>;
 
@@ -442,5 +446,51 @@ NB_MODULE(_openggcm, m)
           "gcs"_a, "t_final"_a, "dt_max"_a = nb::none(),
           "snapshot_interval_steps"_a = nb::none(), "rtol"_a = 1e-8,
           "eps_max"_a = 0.1, "snapshot_on_equator_crossing"_a = false,
+          "events"_a = nb::make_tuple());
+
+  // ------------------------------------------------------------------
+  // tracer: particles and guiding centers, switching between the two
+  nb::class_<tracer>(tracing, "tracer")
+      // keeps a reference to emfields, as boris does
+      .def(nb::init<const emfields &, double, double, double, double, double>(),
+           "emfields"_a, "q"_a, "m"_a, "scale_B"_a = 1.0, "scale_E"_a = 1.0,
+           "scale_r"_a = 1.0, nb::keep_alive<1, 2>())
+      .def("__repr__", &tracer::repr)
+      .def(
+          "push",
+          [](const tracer &self, particles &prts, double t_final,
+             std::optional<double> dt_max, double dt_max_gyro, double rtol,
+             double eps_max, double eps_enter, int handoff_every_steps,
+             double min_dwell_gyro, std::optional<int> snapshot_interval_steps,
+             bool snapshot_on_equator_crossing, nb::iterable events)
+          {
+            tracer_params p;
+            p.dt_max = dt_max;
+            p.dt_max_gyro = dt_max_gyro;
+            p.rtol = rtol;
+            p.eps_max = eps_max;
+            p.eps_enter = eps_enter;
+            p.handoff_every_steps = handoff_every_steps;
+            p.min_dwell_gyro = min_dwell_gyro;
+            p.snapshot_interval_steps = snapshot_interval_steps;
+            p.snapshot_on_equator_crossing = snapshot_on_equator_crossing;
+            std::vector<std::unique_ptr<event>> owned;
+            for (nb::handle h : events)
+            {
+              const event *ev = nullptr;
+              if (!nb::try_cast(h, ev))
+              {
+                throw nb::type_error(
+                    "tracer.push: events must be C++ events (the *_cxx ones)");
+              }
+              owned.push_back(ev->clone());
+            }
+            return self.push(prts, t_final, p, owned);
+          },
+          "prts"_a, "t_final"_a, "dt_max"_a = nb::none(), "dt_max_gyro"_a = 0.1,
+          "rtol"_a = 1e-8, "eps_max"_a = 0.1, "eps_enter"_a = 0.05,
+          "handoff_every_steps"_a = 10, "min_dwell_gyro"_a = 5.0,
+          "snapshot_interval_steps"_a = nb::none(),
+          "snapshot_on_equator_crossing"_a = false,
           "events"_a = nb::make_tuple());
 }

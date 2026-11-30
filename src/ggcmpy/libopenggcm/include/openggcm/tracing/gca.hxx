@@ -53,6 +53,14 @@ public:
     return "gca(emfields=" + emfields_.get().repr() + ")";
   }
 
+  // True if the guiding center (r, u) at time t satisfies the GCA conditions
+  // with eps_max: valid fields, and no GCA violation
+  bool accepts(double t, const double3 &r, const double3 &u,
+               double eps_max) const
+  {
+    return is_valid(conditions(t, to_si(r, u), eps_max));
+  }
+
   // Advance one guiding center from (t, r, u, s), where step is the number of
   // steps it has taken (for the snapshots), until t_final or a terminal
   // condition (the reason is put in s). With handoff_on_violation, a GCA
