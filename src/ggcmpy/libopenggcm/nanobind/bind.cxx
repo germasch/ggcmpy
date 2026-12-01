@@ -488,7 +488,7 @@ NB_MODULE(_openggcm, m)
             return self.push(prts, t_final, p, owned);
           },
           "prts"_a, "t_final"_a, "dt_max"_a = nb::none(), "dt_max_gyro"_a = 0.1,
-          "rtol"_a = 1e-8, "eps_max"_a = 0.1, "eps_enter"_a = 0.05,
+          "rtol"_a = 1e-8, "eps_max"_a = 0.1, "eps_enter"_a = 0.01,
           "handoff_every_steps"_a = 10, "min_dwell_gyro"_a = 5.0,
           "snapshot_interval_steps"_a = nb::none(),
           "snapshot_on_equator_crossing"_a = false,

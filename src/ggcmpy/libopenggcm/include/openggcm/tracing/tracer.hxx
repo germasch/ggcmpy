@@ -45,7 +45,7 @@ struct tracer_params
   double rtol = 1e-8;
   double eps_max = 0.1; // GCA is violated at rho / L >= eps_max
   // switching
-  double eps_enter = 0.05;      // a particle can become a guiding center
+  double eps_enter = 0.01;      // a particle can become a guiding center
   int handoff_every_steps = 10; // how often a particle is asked
   double min_dwell_gyro = 5.0;  // as a particle, before it is asked
   // snapshots
