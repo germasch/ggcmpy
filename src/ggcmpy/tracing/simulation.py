@@ -182,11 +182,16 @@ class TraceSimulation:
         prts0: pd.DataFrame,
         frame: int,
         t_final: float | None = None,
+        backward: bool = False,
         **kwargs: Any,
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """
         Trace particles or guiding centers through one frame. Times are from the
-        start of the simulation, so t_final defaults to the time of the next frame.
+        start of the simulation, so t_final defaults to the time of the next frame,
+        or, with backward=True, to the time of this frame: the seed then is at the
+        end of the interval and is traced back in time (the integrators run to a
+        t_final before the time of the seed). Backward tracing needs the C++
+        integrators: a C++ interpolator, and hybrid=True or a particle seed.
 
         With hybrid=True the unified tracer is used, and the seed may mix particles and
         guiding centers; the output rows are of either kind (see the GCA bit).
@@ -195,8 +200,14 @@ class TraceSimulation:
         a state column. Keyword arguments go to the integrator unchanged.
         """
         self.set_frame(frame)
+        if backward and not isinstance(self.fields, _openggcm.emfields):
+            msg = "backward tracing needs a C++ interpolator"
+            raise ValueError(msg)
+        if backward and not self.hybrid and _is_gca(prts0):
+            msg = "backward tracing of guiding centers needs hybrid=True"
+            raise ValueError(msg)
         if t_final is None:
-            t_final = float(self._times[frame + 1])
+            t_final = float(self._times[frame if backward else frame + 1])
         if not {"x", "y", "z", *U_COLUMNS} <= set(prts0.columns):
             msg = "seed must have the columns x, y, z, u0, u1, u2 (and state)"
             raise ValueError(msg)
@@ -210,16 +221,20 @@ class TraceSimulation:
         self,
         prts0: pd.DataFrame,
         frames: Sequence[int] | None = None,
+        backward: bool = False,
         **kwargs: Any,
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """
         Trace particles or guiding centers through consecutive frames, chaining the
-        final state of each frame into the next.
+        final state of each frame into the next. With backward=True the frames run
+        from the last to the first (the seed is at the end of the last frame's
+        interval), see trace_one_frame.
 
         Args:
             prts0: the seed, as for trace_one_frame.
-            frames: consecutive frame indices (default: all frames but the last, which
-                has no next frame to trace to).
+            frames: consecutive frame indices, ascending (descending if backward);
+                default: all frames but the last, which has no next frame to trace
+                to.
             kwargs: passed to each trace_one_frame call.
 
         Returns (final_state, snapshots) of all frames, snapshots concatenated. A
@@ -228,14 +243,19 @@ class TraceSimulation:
         if frames is None:
             frames = range(self.ds.sizes["time"] - 1)
         frames = list(frames)
-        if not frames or any(b != a + 1 for a, b in itertools.pairwise(frames)):
+        if backward and frames == sorted(frames) and len(frames) > 1:
+            frames.reverse()
+        step = -1 if backward else 1
+        if not frames or any(b != a + step for a, b in itertools.pairwise(frames)):
             msg = "frames must be non-empty and consecutive"
             raise ValueError(msg)
 
         state = prts0
         snapshots = []
         for frame in frames:
-            state, snaps = self.trace_one_frame(state, frame=frame, **kwargs)
+            state, snaps = self.trace_one_frame(
+                state, frame=frame, backward=backward, **kwargs
+            )
             if not self.hybrid and _is_gca(state):
                 state = state[GC_STATE_COLUMNS]
             snapshots.append(snaps)

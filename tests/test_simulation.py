@@ -391,3 +391,72 @@ def test_hybrid_traces_particles_and_guiding_centers_over_frames():
         gcs, rtol=1e-6
     )
     np.testing.assert_allclose(by_id.loc[1.0], ref[cols].iloc[0], rtol=1e-6, atol=1e-9)
+
+
+def _gamma(df: pd.DataFrame) -> np.ndarray:
+    return np.sqrt(1 + (df[["u0", "u1", "u2"]].to_numpy() ** 2).sum(axis=1))
+
+
+@pytest.mark.parametrize("hybrid", [False, True])
+@pytest.mark.parametrize("interpolate", [False, True])
+def test_backward_trace_returns_to_the_seed(hybrid, interpolate):
+    """forward over all frames, then backward from there, gets back to the seed"""
+    sim = TraceSimulation(
+        make_dataset(bz_grid=[10.0, 20.0, 40.0], ex_grid=[0.0, 1.0, 3.0]),
+        -constants.e,
+        constants.m_e,
+        interpolate_in_time=interpolate,
+        hybrid=hybrid,
+    )
+    seed = make_prts()
+    final, _ = sim.trace(seed, dt_max=1e-5)
+    assert final.time.iloc[0] >= 2.0
+
+    back, _ = sim.trace(final, backward=True, dt_max=1e-5)
+    assert back.time.iloc[0] <= 1e-4
+    if back.state.iloc[0] & GCA:  # the hybrid tracer switched: compare guiding centers
+        sim.set_frame(0)
+        back, seed = (
+            back[["x", "y", "z", "u0", "u1"]],
+            sim.to_gc(seed)[["x", "y", "z", "u0", "u1"]],
+        )
+        np.testing.assert_allclose(back.iloc[0], seed.iloc[0], rtol=1e-3, atol=1e-6)
+        return
+    # the end is past t = 0 by up to a step, so compare with the seed loosely
+    np.testing.assert_allclose(
+        back[["x", "y", "z"]].iloc[0], seed[["x", "y", "z"]].iloc[0], atol=2e-6
+    )
+    np.testing.assert_allclose(_gamma(back), _gamma(seed), rtol=1e-3)
+
+
+def test_backward_guiding_center_returns_to_the_seed():
+    sim = TraceSimulation(
+        make_dataset(bz_grid=[10.0, 20.0, 40.0], ex_grid=[0.0, 1.0, 3.0]),
+        -constants.e,
+        constants.m_e,
+        interpolate_in_time=True,
+        hybrid=True,
+    )
+    seed = sim.to_gc(make_prts())
+    final, _ = sim.trace(seed, rtol=1e-8)
+    assert final.time.iloc[0] == pytest.approx(2.0)
+    back, _ = sim.trace(final, backward=True, rtol=1e-8)
+    assert back.time.iloc[0] == pytest.approx(0.0, abs=1e-12)
+    cols = ["x", "y", "z", "u0", "u1"]
+    np.testing.assert_allclose(
+        back[cols].iloc[0], seed[cols].iloc[0], rtol=1e-5, atol=1e-9
+    )
+
+
+def test_backward_needs_the_cxx_integrators():
+    sim = TraceSimulation(
+        make_dataset(),
+        -constants.e,
+        constants.m_e,
+        interpolator=emfields.yee_tsc_python,
+    )
+    with pytest.raises(ValueError, match="C\\+\\+"):
+        sim.trace_one_frame(make_prts(), frame=0, backward=True)
+    sim = TraceSimulation(make_dataset(), -constants.e, constants.m_e)
+    with pytest.raises(ValueError, match="hybrid"):
+        sim.trace_one_frame(sim.to_gc(make_prts()), frame=0, backward=True)
