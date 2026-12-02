@@ -57,6 +57,19 @@ def is_valid(code: Any) -> Any:
     return (np.asarray(code, dtype=int) >> INFO_SHIFT) == 0
 
 
+def is_gca(code: Any) -> Any:
+    """True for a guiding-center row (the GCA bit), False for a particle row."""
+    return (np.asarray(code, dtype=int) & GCA) != 0
+
+
+def info(code: Any) -> Any:
+    """
+    The info of a state without the GCA bit, to compare with the state members, e.g.
+    info(df.state) == state.SNAPSHOT_HANDOFF.
+    """
+    return np.asarray(code, dtype=int) & ~GCA
+
+
 class state(IntEnum):
     """
     State of a row, for particles and guiding centers alike, and for snapshots. A
@@ -86,8 +99,8 @@ def require_state(df: Any, *, gca: bool, who: str) -> None:
     if "state" not in df:
         msg = f"{who}: rows need a state column"
         raise ValueError(msg)
-    is_gca = (np.asarray(df["state"], dtype=int) & GCA) != 0
-    if np.any(is_gca != gca):
+    gca_rows = is_gca(df["state"])
+    if np.any(gca_rows != gca):
         kind = "guiding-center (GCA bit set)" if gca else "particle (GCA bit clear)"
         msg = f"{who}: all rows must be {kind} rows"
         raise ValueError(msg)

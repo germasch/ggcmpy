@@ -17,7 +17,7 @@ import xarray as xr
 
 from ggcmpy import _openggcm, constants  # type: ignore[attr-defined]
 from ggcmpy.tracing import emfields, guiding_center, integrator
-from ggcmpy.tracing.common import GCA, U_COLUMNS
+from ggcmpy.tracing.common import U_COLUMNS, is_gca
 from ggcmpy.tracing.integrator import emfields_jb
 
 # columns a guiding-center state carries from one frame to the next
@@ -32,7 +32,7 @@ def _is_gca(df: pd.DataFrame) -> bool:
     if "state" not in df:
         msg = "rows need a state column (its GCA bit says particle or guiding center)"
         raise ValueError(msg)
-    gca = (df["state"].to_numpy(dtype=int) & GCA) != 0
+    gca = is_gca(df["state"])
     if gca.any() and not gca.all():
         msg = "rows must be all particles or all guiding centers (GCA bit of state)"
         raise ValueError(msg)

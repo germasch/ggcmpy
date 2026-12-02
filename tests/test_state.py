@@ -10,6 +10,8 @@ from ggcmpy.tracing.common import (
     GCA,
     INFO_SHIFT,
     gca_u,
+    info,
+    is_gca,
     is_valid,
     make_state,
     mark_snapshot,
@@ -171,3 +173,20 @@ def test_gca_u_reads_u0_u1_of_guiding_center_rows():
         gca_u(df.assign(state=make_state()))
     with pytest.raises(ValueError, match="state column"):
         gca_u(df.drop(columns="state"))
+
+
+def test_is_gca_and_info_split_the_state():
+    codes = np.array(
+        [
+            make_state(),
+            make_state(gca=True),
+            make_state(state.SNAPSHOT_HANDOFF),
+            make_state(state.SNAPSHOT_HANDOFF, gca=True),
+        ]
+    )
+    np.testing.assert_array_equal(is_gca(codes), [False, True, False, True])
+    np.testing.assert_array_equal(
+        info(codes) == state.SNAPSHOT_HANDOFF, [False, False, True, True]
+    )
+    assert is_gca(make_state(gca=True))
+    assert info(make_state(state.FIELD_INVALID, gca=True)) == state.FIELD_INVALID
