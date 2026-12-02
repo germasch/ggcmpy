@@ -213,7 +213,9 @@ def to_guiding_center(
     u = particle_u(df, who="to_guiding_center")
     x = df[["x", "y", "z"]].to_numpy(dtype=float)
     t = df["time"].to_numpy(dtype=float)
-    if isinstance(fields, _openggcm.emfields):
+    if len(df) == 0:
+        rows = np.empty((0, 6))
+    elif isinstance(fields, _openggcm.emfields):
         rows = _convert_cxx(
             "to_guiding_center", df, x, u, fields, q, m, scale_B, scale_E, scale_r
         )
@@ -253,7 +255,9 @@ def from_guiding_center(
         msg = "from_guiding_center: the guiding-center rows have no gyrophase in u2"
         raise ValueError(msg)
     t = df["time"].to_numpy(dtype=float)
-    if isinstance(fields, _openggcm.emfields):
+    if len(df) == 0:
+        out = np.empty((0, 6))
+    elif isinstance(fields, _openggcm.emfields):
         out = _convert_cxx(
             "from_guiding_center", df, x_gc, u, fields, q, m, scale_B, scale_E, scale_r
         )

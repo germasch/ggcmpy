@@ -319,3 +319,23 @@ def test_cxx_conversions_match_python_with_E_and_scales():
     # x is in R_E here and the offset is ~ 1e-5 R_E, so compare to 1e-12 R_E
     np.testing.assert_allclose(back[["x", "y", "z"]], prts[["x", "y", "z"]], atol=1e-12)
     np.testing.assert_allclose(back[["u0", "u1", "u2"]], u, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        emfields.uniform_python(B_0=np.array([0.0, 0.0, 1e-8])),
+        emfields.uniform_cxx(B_0=np.array([0.0, 0.0, 1e-8])),
+    ],
+)
+def test_conversions_of_no_rows(fields):
+    """an empty frame converts to an empty frame, both ways"""
+    columns = ["id", "time", "x", "y", "z", "u0", "u1", "u2", "state"]
+    empty = pd.DataFrame(columns=columns, dtype=float).astype({"state": int})
+    q, m = -constants.e, constants.m_e
+    gc = guiding_center.to_guiding_center(empty, q, m, fields)
+    assert len(gc) == 0
+    assert list(gc.columns) == columns
+    prts = guiding_center.from_guiding_center(gc, q, m, fields)
+    assert len(prts) == 0
+    assert list(prts.columns) == columns
