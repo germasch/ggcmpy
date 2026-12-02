@@ -39,6 +39,8 @@ enum class state_type : std::int32_t
   INSIDE_RADIUS = 5 << state_info_shift,     // radius_event
   SNAPSHOT_INTERVAL = 6 << state_info_shift, // at a fixed interval of steps
   SNAPSHOT_EQUATOR = 7 << state_info_shift,  // at a crossing of z = 0
+  SNAPSHOT_HANDOFF =
+      8 << state_info_shift, // right after a GCA <-> Boris switch
 };
 
 // A valid row has no info, with or without the GCA bit

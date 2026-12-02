@@ -25,6 +25,7 @@ def test_layout():
     assert int(state.FIELD_INVALID) == 1 << 1
     assert int(state.OUT_OF_BOUNDS) == 4 << 1
     assert int(state.SNAPSHOT_EQUATOR) == 7 << 1
+    assert int(state.SNAPSHOT_HANDOFF) == 8 << 1
     for code in (state.FIELD_INVALID, state.OUT_OF_BOUNDS, state.INSIDE_RADIUS):
         assert not is_valid(code)
         assert not is_valid(code | GCA)

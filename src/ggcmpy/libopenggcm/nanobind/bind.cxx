@@ -462,7 +462,8 @@ NB_MODULE(_openggcm, m)
              std::optional<double> dt_max, double dt_max_gyro, double rtol,
              double eps_max, double eps_enter, int handoff_every_steps,
              double min_dwell_gyro, std::optional<int> snapshot_interval_steps,
-             bool snapshot_on_equator_crossing, nb::iterable events)
+             bool snapshot_on_equator_crossing, bool snapshot_on_handoff,
+             nb::iterable events)
           {
             tracer_params p;
             p.dt_max = dt_max;
@@ -474,6 +475,7 @@ NB_MODULE(_openggcm, m)
             p.min_dwell_gyro = min_dwell_gyro;
             p.snapshot_interval_steps = snapshot_interval_steps;
             p.snapshot_on_equator_crossing = snapshot_on_equator_crossing;
+            p.snapshot_on_handoff = snapshot_on_handoff;
             std::vector<std::unique_ptr<event>> owned;
             for (nb::handle h : events)
             {
@@ -492,5 +494,5 @@ NB_MODULE(_openggcm, m)
           "handoff_every_steps"_a = 10, "min_dwell_gyro"_a = 5.0,
           "snapshot_interval_steps"_a = nb::none(),
           "snapshot_on_equator_crossing"_a = false,
-          "events"_a = nb::make_tuple());
+          "snapshot_on_handoff"_a = false, "events"_a = nb::make_tuple());
 }

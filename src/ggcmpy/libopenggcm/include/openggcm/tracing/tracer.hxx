@@ -51,6 +51,8 @@ struct tracer_params
   // snapshots
   std::optional<int> snapshot_interval_steps;
   bool snapshot_on_equator_crossing = false;
+  // a row (SNAPSHOT_HANDOFF) in the new mode right after each switch
+  bool snapshot_on_handoff = false;
 };
 
 class tracer
@@ -127,6 +129,11 @@ public:
         if (why != exit_reason::handoff)
         {
           break;
+        }
+        if (p.snapshot_on_handoff)
+        {
+          snapshots.push_back(prts.id(n), t, r, u,
+                              snapshot_state(s, state_type::SNAPSHOT_HANDOFF));
         }
         t_switch = t;
         stuck = (t == t_before) ? stuck + 1 : 0;

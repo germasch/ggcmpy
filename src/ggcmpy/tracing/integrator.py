@@ -842,8 +842,10 @@ class tracer_cxx(_openggcm.tracing.tracer):  # type: ignore[misc]
             dt_max: maximum step of the Boris pusher and of the GCA solver, in s.
             events: C++ events, as for boris_cxx.
             dt_max_gyro, rtol, eps_max, eps_enter, handoff_every_steps,
-            min_dwell_gyro, snapshot_interval_steps, snapshot_on_equator_crossing:
-                keyword arguments; see the C++ tracer_params.
+            min_dwell_gyro, snapshot_interval_steps, snapshot_on_equator_crossing,
+            snapshot_on_handoff: keyword arguments; see the C++ tracer_params.
+                With snapshot_on_handoff, each switch leaves a row (state info
+                SNAPSHOT_HANDOFF) in the new mode, at the time of the switch.
         """
         if "state" not in prts_df:
             msg = "tracer_cxx.integrate: rows need a state column"

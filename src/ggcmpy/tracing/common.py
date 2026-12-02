@@ -75,6 +75,7 @@ class state(IntEnum):
     INSIDE_RADIUS = 5 << INFO_SHIFT  # |r| < R, for a radius_event
     SNAPSHOT_INTERVAL = 6 << INFO_SHIFT  # at a fixed interval of steps or time
     SNAPSHOT_EQUATOR = 7 << INFO_SHIFT  # at a crossing of z = 0
+    SNAPSHOT_HANDOFF = 8 << INFO_SHIFT  # right after a GCA <-> Boris switch
 
 
 def require_state(df: Any, *, gca: bool, who: str) -> None:

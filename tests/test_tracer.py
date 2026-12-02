@@ -122,3 +122,30 @@ def test_a_stopped_row_keeps_its_reason():
     assert final.state.iloc[0] & ~GCA == int(state.OUT_OF_BOUNDS)
     assert final.time.iloc[0] < 0.5
     assert final.z.iloc[0] >= 3 * L  # the last position inside
+
+
+def test_handoff_snapshots_mark_each_switch():
+    """one row per switch, in the new mode, at the switch time; off by default"""
+    tracer = integrator.tracer_cxx(sheet(), Q, M)
+    seed = seed_far_from_the_sheet()
+    _, none = tracer.integrate(seed, 0.5)
+    assert len(none) == 0
+
+    _, snaps = tracer.integrate(
+        seed, 0.5, snapshot_interval_steps=1, snapshot_on_handoff=True
+    )
+    marked = snaps[(snaps.state.to_numpy() >> 1) == (state.SNAPSHOT_HANDOFF >> 1)]
+    assert list(marked.state.to_numpy() & GCA) == [1, 0, 1]
+    # each marked row lies between the last row of the old mode and the first of the
+    # new mode among the other rows, and has the energy of the rows around it
+    others = snaps.drop(marked.index)
+    bits = others.state.to_numpy() & GCA
+    changes = np.flatnonzero(np.diff(bits))
+    assert len(changes) == len(marked)
+    t_other = others.time.to_numpy()
+    g_other = gamma(others)
+    g0 = g_other[0]
+    g_marked = gamma(marked)
+    for k, t in enumerate(marked.time.to_numpy()):
+        assert t_other[changes[k]] <= t <= t_other[changes[k] + 1]
+        assert abs(g_marked[k] - g0) < 1e-3 * (g0 - 1.0)
