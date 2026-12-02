@@ -25,5 +25,6 @@ grid).
 
 simple-gyration
 dipole
+current-sheet
 openggcm
 ```
