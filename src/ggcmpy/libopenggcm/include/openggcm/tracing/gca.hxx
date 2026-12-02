@@ -339,7 +339,7 @@ private:
     {
       return a;
     }
-    for (int i = 0; i < 100 && b - a > 1e-15 * std::abs(b); ++i)
+    for (int i = 0; i < 100 && std::abs(b - a) > 1e-15 * std::abs(b); ++i)
     {
       double c = 0.5 * (a + b);
       double zc = solver.interpolate(c)[2];

@@ -85,6 +85,10 @@ public:
                       int handoff_every_steps = 1) const
   {
     double qprime = 0.5 * q_ / m_;
+    // t_final before t runs the particle backward in time: the steps are
+    // negative, which is the time-reversed orbit since Boris is symmetric
+    const double direction =
+        (t_final.has_value() && t_final.value() < t) ? -1.0 : 1.0;
     while (true)
     {
       if (snapshot_interval_steps.has_value() &&
@@ -104,8 +108,9 @@ public:
       {
         dt = std::min(dt_max.value(), dt);
       }
+      dt *= direction;
 
-      if (t_final.has_value() && t >= t_final.value())
+      if (t_final.has_value() && direction * (t - t_final.value()) >= 0.0)
       {
         return exit_reason::finished;
       }

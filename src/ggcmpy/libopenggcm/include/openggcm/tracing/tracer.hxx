@@ -88,7 +88,8 @@ public:
       int step = 0;
       double t_switch = -std::numeric_limits<double>::infinity();
       int stuck = 0; // handoffs in a row that do not advance t
-      while (t < t_final)
+      const double direction = t_final < t ? -1.0 : 1.0;
+      while (direction * (t_final - t) > 0.0)
       {
         double t_before = t;
         exit_reason why;
@@ -110,7 +111,7 @@ public:
           handoff_check ask =
               [&](double t_, const double3 &x, const double3 &u_)
           {
-            return t_ - t_switch >= dwell(t_, x, u_, p) &&
+            return std::abs(t_ - t_switch) >= dwell(t_, x, u_, p) &&
                    accepts(t_, x, u_, p);
           };
           why = boris_.advance(prts.id(n), t, r, u, s, step, t_final,
