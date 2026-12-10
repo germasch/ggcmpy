@@ -4,6 +4,7 @@
 #include <openggcm/constants.hxx>
 #include <openggcm/emfields.hxx>
 #include <openggcm/tracing/events.hxx>
+#include <openggcm/tracing/parallel.hxx>
 #include <openggcm/tracing/particle.hxx>
 #include <openggcm/tracing/segment.hxx>
 
@@ -176,8 +177,7 @@ public:
           "boris::push: either t_final or max_steps must be specified");
     }
 
-    particles snapshots = particles();
-    for (int n = 0; n < prts.size(); ++n)
+    auto push_one = [&](std::size_t n, particles &snapshots)
     {
       int step = 0;
       double t = prts.t(n);
@@ -188,7 +188,7 @@ public:
       if (!is_valid(code))
       {
         prts.state(n) = code;
-        continue;
+        return;
       }
       advance(prts.id(n), t, x, u, s, step, t_final, max_steps, dt_max,
               dt_max_gyro, snapshot_interval_steps,
@@ -197,9 +197,8 @@ public:
       prts.r(n) = x;
       prts.u(n) = u;
       prts.state(n) = s;
-    }
-
-    return snapshots;
+    };
+    return for_each_particle(prts.size(), push_one);
   }
 
 private:

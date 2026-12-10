@@ -18,6 +18,7 @@
 #include <openggcm/constants.hxx>
 #include <openggcm/emfields.hxx>
 #include <openggcm/tracing/events.hxx>
+#include <openggcm/tracing/parallel.hxx>
 #include <openggcm/tracing/particle.hxx>
 #include <openggcm/tracing/rk45.hxx>
 #include <openggcm/tracing/segment.hxx>
@@ -151,7 +152,6 @@ public:
                  double eps_max, bool snapshot_on_equator_crossing,
                  const std::vector<std::unique_ptr<event>> &events = {}) const
   {
-    particles snapshots;
     for (std::size_t n = 0; n < gcs.size(); ++n)
     {
       if (!is_gca(gcs.state(n)))
@@ -159,6 +159,10 @@ public:
         throw std::invalid_argument("gca.push: all rows must be "
                                     "guiding-center rows (GCA bit set)");
       }
+    }
+
+    auto push_one = [&](std::size_t n, particles &snapshots)
+    {
       double t = gcs.t(n);
       double3 r = gcs.r(n), u = gcs.u(n);
       state_type s = gcs.state(n);
@@ -170,8 +174,8 @@ public:
       gcs.r(n) = r;
       gcs.u(n) = u;
       gcs.state(n) = s;
-    }
-    return snapshots;
+    };
+    return for_each_particle(gcs.size(), push_one);
   }
 
 private:

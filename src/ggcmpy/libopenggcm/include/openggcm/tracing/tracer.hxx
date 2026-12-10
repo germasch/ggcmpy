@@ -21,6 +21,7 @@
 #include <openggcm/tracing/events.hxx>
 #include <openggcm/tracing/gca.hxx>
 #include <openggcm/tracing/guiding_center.hxx>
+#include <openggcm/tracing/parallel.hxx>
 #include <openggcm/tracing/particle.hxx>
 #include <openggcm/tracing/segment.hxx>
 #include <openggcm/util.hxx>
@@ -75,8 +76,7 @@ public:
   particles push(particles &prts, double t_final, const tracer_params &p,
                  const std::vector<std::unique_ptr<event>> &events = {}) const
   {
-    particles snapshots;
-    for (std::size_t n = 0; n < prts.size(); ++n)
+    auto push_one = [&](std::size_t n, particles &snapshots)
     {
       double t = prts.t(n);
       double3 r = prts.r(n), u = prts.u(n);
@@ -85,7 +85,7 @@ public:
       if (!is_valid(code))
       {
         prts.state(n) = code;
-        continue;
+        return;
       }
       int step = 0;
       double t_switch = -std::numeric_limits<double>::infinity();
@@ -148,8 +148,8 @@ public:
       prts.r(n) = r;
       prts.u(n) = u;
       prts.state(n) = s;
-    }
-    return snapshots;
+    };
+    return for_each_particle(prts.size(), push_one);
   }
 
 private:

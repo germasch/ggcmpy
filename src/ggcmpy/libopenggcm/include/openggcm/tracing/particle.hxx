@@ -120,6 +120,16 @@ public:
     state_.push_back(state);
   }
 
+  // add the rows of other at the end
+  void append(const particles &other)
+  {
+    id_.insert(id_.end(), other.id_.begin(), other.id_.end());
+    t_.insert(t_.end(), other.t_.begin(), other.t_.end());
+    r_.insert(r_.end(), other.r_.begin(), other.r_.end());
+    u_.insert(u_.end(), other.u_.begin(), other.u_.end());
+    state_.insert(state_.end(), other.state_.begin(), other.state_.end());
+  }
+
   std::size_t size() const { return t_.size(); }
 
   std::size_t id(std::size_t i) const { return id_[i]; }

@@ -149,3 +149,23 @@ def test_handoff_snapshots_mark_each_switch():
     for k, t in enumerate(marked.time.to_numpy()):
         assert t_other[changes[k]] <= t <= t_other[changes[k] + 1]
         assert abs(g_marked[k] - g0) < 1e-3 * (g0 - 1.0)
+
+
+def test_many_rows_in_one_call_are_as_one_at_a_time():
+    """the particles are pushed in parallel: neither the rows nor the order of the
+    snapshots may depend on that"""
+    seed = seed_far_from_the_sheet()
+    rows = pd.concat(
+        [seed.assign(id=i, z=(6 + 0.25 * i) * L) for i in range(16)],
+        ignore_index=True,
+    )
+    tracer = integrator.tracer_cxx(sheet(), Q, M)
+    kwargs = {"snapshot_interval_steps": 10, "snapshot_on_equator_crossing": True}
+    final, snaps = tracer.integrate(rows, 0.1, **kwargs)
+    singles = [tracer.integrate(rows.iloc[[i]], 0.1, **kwargs) for i in range(16)]
+    for got, parts in zip((final, snaps), zip(*singles, strict=True), strict=True):
+        pd.testing.assert_frame_equal(
+            got.reset_index(drop=True),
+            pd.concat(parts, ignore_index=True),
+            check_exact=True,
+        )
