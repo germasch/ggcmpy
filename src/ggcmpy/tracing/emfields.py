@@ -489,6 +489,13 @@ def prepare_yee_dataset(ds: xr.Dataset) -> xr.Dataset:
     The fields are expected to be stored with dimensions ``(z, y, x)``, and the
     last index along each staggered direction is dropped.
 
+    openggcm's ``eflx``, ``efly``, ``eflz`` are -E (they equal +v x B), so they are
+    negated here: in the returned Dataset, and for the interpolators, they are E.
+    Only apply this to openggcm output, and only once.
+
+    FIXME: find out the underlying issue, why openggcm writes -E as ``eflx`` etc.,
+    and whether this should be fixed there or in the readers instead.
+
     Note: This is a temporary helper. Once the readers provide properly staggered
     grids, the output should come directly from the reader instead.
     """
@@ -515,15 +522,15 @@ def prepare_yee_dataset(ds: xr.Dataset) -> xr.Dataset:
     )
     ds["eflx"] = (
         ("x", "y_nc", "z_nc"),
-        ds.isel(y=slice(None, -1), z=slice(None, -1)).eflx.to_numpy().T,
+        -ds.isel(y=slice(None, -1), z=slice(None, -1)).eflx.to_numpy().T,
     )
     ds["efly"] = (
         ("x_nc", "y", "z_nc"),
-        ds.isel(x=slice(None, -1), z=slice(None, -1)).efly.to_numpy().T,
+        -ds.isel(x=slice(None, -1), z=slice(None, -1)).efly.to_numpy().T,
     )
     ds["eflz"] = (
         ("x_nc", "y_nc", "z"),
-        ds.isel(x=slice(None, -1), y=slice(None, -1)).eflz.to_numpy().T,
+        -ds.isel(x=slice(None, -1), y=slice(None, -1)).eflz.to_numpy().T,
     )
     return ds
 

@@ -24,8 +24,8 @@ def make_dataset(
 ) -> xr.Dataset:
     """
     Three frames at 0, 1, 2 s of a uniform field along z. bz_grid (in units of
-    scale_B = 1e-9 T) and ex_grid (in units of scale_E = 1e-3 V/m) are one value
-    for all frames, or one per frame.
+    scale_B = 1e-9 T) and ex_grid (E_x in units of scale_E = 1e-3 V/m) are one value
+    for all frames, or one per frame. The data are like openggcm's, where eflx is -E.
     """
     x = y = z = np.linspace(-2.0, 2.0, N)  # [R_E]
     times = np.array(
@@ -39,7 +39,7 @@ def make_dataset(
         :, None, None, None
     ]
     if ex_grid is not None:
-        data["eflx"][...] = np.broadcast_to(np.asarray(ex_grid, float), (n_frames,))[
+        data["eflx"][...] = -np.broadcast_to(np.asarray(ex_grid, float), (n_frames,))[
             :, None, None, None
         ]
     return xr.Dataset(
@@ -303,7 +303,7 @@ def test_last_frame_cannot_be_set_when_interpolating():
 
 def test_interpolated_boris_in_a_linearly_ramped_field():
     """
-    E(t) = E0 t (E0 = 1e-3 V/m, one frame per second with eflx = 0, 1, 2 in units of
+    E(t) = E0 t (E0 = 1e-3 V/m, one frame per second with E_x = 0, 1, 2 in units of
     scale_E): u(2) = (q/m) E0 * 2 / c with interpolation, and half of that without,
     where the field stays at the frame's value over each interval.
     """

@@ -47,6 +47,18 @@ def test_prepare_yee_dataset_midpoints():
         np.testing.assert_allclose(out[f"{d}_nc"].to_numpy(), 0.5 * (c[1:] + c[:-1]))
 
 
+def test_prepare_yee_dataset_negates_e():
+    """openggcm's eflx etc. are -E; B is taken as it is"""
+    ds = make_dataset()
+    out = emfields.prepare_yee_dataset(ds)
+
+    raw = {name: ds[name].transpose("x", "y", "z").to_numpy() for name in ds.data_vars}
+    np.testing.assert_array_equal(out.bx1, raw["bx1"][:-1, :, :])
+    np.testing.assert_array_equal(out.eflx, -raw["eflx"][:, :-1, :-1])
+    np.testing.assert_array_equal(out.efly, -raw["efly"][:-1, :, :-1])
+    np.testing.assert_array_equal(out.eflz, -raw["eflz"][:-1, :-1, :])
+
+
 def test_prepare_yee_dataset_works_with_interpolator():
     out = emfields.prepare_yee_dataset(make_dataset())
 
