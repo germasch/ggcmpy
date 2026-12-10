@@ -157,7 +157,7 @@ _OPENGGCM_UNITS = {
 
 _CRD_NAME = {
     "x": "-GSE_x",
-    "y": "GSE_y",
+    "y": "-GSE_y",
     "z": "GSE_z",
 }
 
